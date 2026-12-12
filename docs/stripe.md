@@ -12,7 +12,7 @@
 
 新账户默认赠送 1,500 积分，可绘制 5 页。每张漫画页 300 积分，重绘也扣 300；失败未完成页退回。已有账户余额不因更新代码而重置或补发欢迎积分。
 
-价格和积分量保存在 `player/backend/payments.py`，服务端使用 `price_data` 创建一次性 Checkout，无须手动创建 Product / Price ID。本版接入银行卡 Checkout，不含订阅、优惠券或自动税务计算；金额以美元计。
+价格和积分量保存在 `player/backend/payments.py`，服务端使用 `price_data` 创建一次性 Checkout，无须手动创建 Product / Price ID。本地测试使用银行卡 Checkout。正式环境使用 Stripe Managed Payments（Link 为销售方，由 Stripe 计算适用间接税并提供当地货币和方式）；三档基准价以美元计并含适用税。不含订阅或优惠券。
 
 ## 本地接入测试账户
 
@@ -76,7 +76,7 @@ charge.dispute.closed
 
 把这个云端目标的 Signing secret 填入 Railway 的 `STRIPE_WEBHOOK_SECRET`，不要使用本地 CLI 的密钥。事件目标选择与你安装的 Stripe Python SDK 兼容的稳定 API 版本；当前锁定 SDK 为 17.1.0，默认 API 版本为 `2026-11-18.endive`，事件目标选择同一版本。处理器接收 Snapshot 事件，并会重新读取 Checkout / PaymentIntent / Charge 的最新状态。
 
-正式接入时，在真实环境重新创建同一路径的 Webhook，将 mode 改为 `live` 并换成 `sk_live_…` 和真实目标的 `whsec_…`。只有 hosted 模式 + HTTPS 才允许 live；本机 8101 拒绝真实支付。测试环境与真实环境使用独立数据 Volume / 部署，避免混用测试积分和真实账户。完成真实测试账户联调后再切换；当前代码交付的 `.env.stripe` 密钥为空、mode 为 disabled，未连接任何商户密钥，也未做实际 Stripe Sandbox 交易。
+正式接入时，在真实环境重新创建同一路径的 Webhook，将 mode 改为 `live` 并换成 `rk_live_…`（或 `sk_live_…`）和真实目标的 `whsec_…`。只有 hosted 模式 + HTTPS 才允许 live；本机 8101 拒绝真实支付。测试环境与真实环境使用独立数据 Volume / 部署，避免混用测试积分和真实账户。完成真实测试账户联调后再切换；当前代码交付的 `.env.stripe` 密钥为空、mode 为 disabled，未连接任何商户密钥，也未做实际 Stripe Sandbox 交易。
 
 ## 账户恢复与余额
 
@@ -99,4 +99,6 @@ charge.dispute.closed
 
 ## Stripe API 兼容
 
-SDK 17.1.0 使用 `2026-11-18.endive`。创建 Checkout 必须使用 `allowed_payment_method_types`；旧的 `payment_method_types` 自 `2026-09-30.endive` 已移除。见 [官方迁移说明](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions)。新订单保存 `checkoutSchema=2` 和版本化的 `stripeIdempotencyKey`；重试始终使用已保存的键。未知状态的旧订单保持原键，不因为超时或幂等冲突自动换键。只有明确确认旧请求被拒绝且没有产生 Session，才可迁移该失败订单的请求版本。
+SDK 17.1.0 使用 `2026-11-18.endive`。创建 Checkout 必须使用 `allowed_payment_method_types`；旧的 `payment_method_types` 自 `2026-09-30.endive` 已移除。见 [官方迁移说明](https://docs.stripe.com/changelog/endive/2026-09-30/remove-payment-method-types-checkout-sessions)。标准测试订单保存 `checkoutSchema=2`，正式 Managed Payments 订单保存 `checkoutSchema=3`；均保存版本化的 `stripeIdempotencyKey`。重试始终使用已保存的键。未知状态的旧订单保持原键，不因为超时或幂等冲突自动换键。只有明确确认旧请求被拒绝且没有产生 Session，才可迁移该失败订单的请求版本。
+
+正式 Checkout 仅售 PanelPlay 自动云端漫画生成页数，无现金价值或转让功能。商品使用 Stripe Tax 的个人用途云端 AI 服务类目 `txcd_10105001`，账本仍按 Stripe 的美元基准价核对，购物者本地金额以 Stripe Checkout 为准。参考 [Managed Payments 官方接入要求](https://docs.stripe.com/payments/managed-payments/update-checkout)和[支持的税务类目](https://docs.stripe.com/payments/managed-payments/eligibility#eligible-tax-codes)。

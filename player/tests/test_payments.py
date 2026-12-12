@@ -30,8 +30,8 @@ class PaymentTests(unittest.TestCase):
         self.api.v1.disputes.list.return_value={'data':[],'has_more':False}
     def tearDown(self):self.patch.stop();self.env.stop();self.temp.cleanup()
     def create_session(self,params,options):
-        identity=params['client_reference_id'];sid='cs_test_'+identity;amount=params['line_items'][0]['price_data']['unit_amount']
-        value={'id':sid,'object':'checkout.session','livemode':False,'mode':'payment','currency':'usd',
+        live=payments.mode()=='live';identity=params['client_reference_id'];sid=('cs_live_' if live else 'cs_test_')+identity;amount=params['line_items'][0]['price_data']['unit_amount']
+        value={'id':sid,'object':'checkout.session','livemode':live,'mode':'payment','currency':'usd','managed_payments':params.get('managed_payments'),
             'amount_total':amount,'status':'open','payment_status':'unpaid','client_reference_id':identity,
             'metadata':params['metadata'],'url':'https://checkout.stripe.com/c/pay/'+sid,
             'payment_intent':{'object':'payment_intent','id':'pi_'+identity,'currency':'usd','status':'succeeded',
@@ -43,7 +43,7 @@ class PaymentTests(unittest.TestCase):
     def checkout(self,pack='starter',request_id='checkout-fixture-0001'):
         result=self.client.post('/api/payments/checkout',json={'pack':pack,'requestId':request_id})
         self.assertEqual(result.status_code,200,result.get_json());identity=result.get_json()['orderId']
-        return identity,self.sessions['cs_test_'+identity]
+        return identity,self.sessions[('cs_live_' if payments.mode()=='live' else 'cs_test_')+identity]
     def paid(self,session):session.update(payment_status='paid',status='complete')
     def event(self,session,event_type='checkout.session.completed',signature=True,event_id='evt_fixture'):
         obj=session if event_type.startswith('checkout.session.') else {'object':'charge','payment_intent':session['payment_intent']['id']}
@@ -78,6 +78,48 @@ class PaymentTests(unittest.TestCase):
                      {'pack':'premium','requestId':'checkout-fixture-0001'}]:
             self.assertEqual(self.client.post('/api/payments/checkout',json=body).status_code,400)
         self.assertEqual(self.client.post('/api/account/claim',json={'pack':'premium','requestId':'free'}).status_code,400)
+
+    def test_live_checkout_uses_managed_payments_for_prepurchased_service(self):
+        with patch.object(payments,'hosted',return_value=True), patch.dict(os.environ,{
+            'PANELPLAY_STRIPE_MODE':'live','STRIPE_SECRET_KEY':'rk_live_fixture_not_real',
+            'PANELPLAY_PUBLIC_URL':'https://panelplay.example.test'}):
+            identity,session=self.checkout()
+            params=self.api.v1.checkout.sessions.create.call_args.args[0]
+            price=params['line_items'][0]['price_data']
+            self.assertEqual(params['managed_payments'],{'enabled':True})
+            self.assertNotIn('allowed_payment_method_types',params)
+            self.assertNotIn('adaptive_pricing',params)
+            self.assertEqual(price['tax_behavior'],'inclusive')
+            self.assertEqual(price['product_data']['tax_code'],'txcd_10105001')
+            self.assertEqual(payments._load(identity)['checkoutSchema'],3)
+            self.assertEqual(self.api.v1.checkout.sessions.create.call_args.kwargs['options']['idempotency_key'],'panelplay-v3-'+identity)
+            self.paid(session)
+            session['managed_payments']={'enabled':False}
+            response=self.client.post(f'/api/payments/orders/{identity}/sync')
+            self.assertEqual(response.status_code,400,response.text)
+            self.assertEqual(account.get()['balance'],1500)
+            session['managed_payments']={'enabled':True}
+            self.assertEqual(self.client.post(f'/api/payments/orders/{identity}/sync').status_code,200)
+            self.assertEqual(account.get()['balance'],4500)
+
+    def test_live_localized_charge_verifies_stripe_amount_and_refunds_proportionally(self):
+        with patch.object(payments,'hosted',return_value=True), patch.dict(os.environ,{
+            'PANELPLAY_STRIPE_MODE':'live','STRIPE_SECRET_KEY':'rk_live_fixture_not_real',
+            'PANELPLAY_PUBLIC_URL':'https://panelplay.example.test'}):
+            identity,session=self.checkout()
+            self.paid(session)
+            path=f'/api/payments/orders/{identity}/sync'
+            charge=session['payment_intent']['latest_charge']
+            charge.update(currency='cad',amount=700)
+            self.assertEqual(self.client.post(path).status_code,400)
+            session['presentment_details']={'presentment_currency':'cad','presentment_amount':700}
+            self.assertEqual(self.client.post(path).status_code,200)
+            self.assertEqual(account.get()['balance'],4500)
+            charge['amount_refunded']=350
+            self.assertEqual(self.client.post(path).status_code,200)
+            self.assertEqual(account.get()['balance'],3000)
+            self.assertEqual(self.client.post(path).status_code,200)
+            self.assertEqual(account.get()['balance'],3000)
 
     def test_connection_failure_retries_the_original_stripe_idempotency_key(self):
         self.api.v1.checkout.sessions.create.side_effect=stripe.APIConnectionError('PRIVATE-UPSTREAM-DETAIL')

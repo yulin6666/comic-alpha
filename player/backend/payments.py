@@ -21,6 +21,8 @@ load_dotenv(Path(__file__).resolve().parents[1]/'.env.stripe',override=False)
 
 LOCK=threading.RLock()
 ORDER_ID=re.compile(r'[a-f0-9]{32}')
+# Fully automated cloud image-generation access for personal use (Stripe Tax).
+MANAGED_TAX_CODE='txcd_10105001'
 PACKS={
     'starter':{'title':'First Move','credits':3000,'amount':499},
     'popular':{'title':'Plot Twist','credits':7500,'amount':999},
@@ -106,10 +108,11 @@ def checkout(body):
             recent=[json.loads(p.read_text()) for p in (data_root()/'payment-orders').glob('*.json')]
             if sum(o['owner']==owner() and o['hosted']==hosted() and o['created']>time.time()-3600 for o in recent)>=8:
                 abort(429,description='Too many checkout attempts. Try again later.')
+            schema=3 if config['mode']=='live' else 2
             order={'id':identity,'owner':owner(),'hosted':hosted(),'pack':pack,**PACKS[pack],
                    'currency':'usd','mode':config['mode'],'created':int(time.time()),'createdAt':storage.now(),
                    'status':'creating','credited':0,'sessionId':None,
-                   'checkoutSchema':2,'stripeIdempotencyKey':'panelplay-v2-'+identity}
+                   'checkoutSchema':schema,'stripeIdempotencyKey':f'panelplay-v{schema}-'+identity}
             _save(order)
         if order.get('sessionId'):
             if order['status'] in {'creating','open'}:return {'url':order['checkoutUrl'],'orderId':identity}
@@ -117,15 +120,25 @@ def checkout(body):
         # Stripe retains idempotency keys for at least 24 h. Never recreate an
         # ambiguous old checkout after that window with the same purchase intent.
         if time.time()-order['created']>23*3600:raise ValueError('This checkout attempt expired. Start a new purchase.')
-        session=_dict(api.v1.checkout.sessions.create({
-            'mode':'payment','allowed_payment_method_types':['card'],
-            'line_items':[{'quantity':1,'price_data':{'currency':'usd','unit_amount':order['amount'],
-                'product_data':{'name':f'{order["credits"]:,} PanelPlay credits'}}}],
+        product={'name':f'{order["credits"]:,} PanelPlay credits'}
+        price={'currency':'usd','unit_amount':order['amount'],'product_data':product}
+        params={'mode':'payment','line_items':[{'quantity':1,'price_data':price}],
             'client_reference_id':identity,'metadata':{'panelplay_order':identity},
             'payment_intent_data':{'metadata':{'panelplay_order':identity}},
             'success_url':config['origin']+'/?checkout=success&order='+identity+'#coins',
-            'cancel_url':config['origin']+'/?checkout=canceled&order='+identity+'#coins',
-        },options={'idempotency_key':order.get('stripeIdempotencyKey','panelplay-'+identity)}))
+            'cancel_url':config['origin']+'/?checkout=canceled&order='+identity+'#coins'}
+        if order.get('checkoutSchema')==3:
+            product.update(tax_code=MANAGED_TAX_CODE,description=(
+                f"Prepaid access to generate {order['credits']//300} comic pages with PanelPlay's "
+                "automated cloud service. Usable only in PanelPlay; no cash value or transfers."))
+            price['tax_behavior']='inclusive'
+            params['managed_payments']={'enabled':True}
+        else:
+            params['allowed_payment_method_types']=['card']
+        session=_dict(api.v1.checkout.sessions.create(params,
+            options={'idempotency_key':order.get('stripeIdempotencyKey','panelplay-'+identity)}))
+        if order.get('checkoutSchema')==3:
+            _check(session.get('livemode') is True and (session.get('managed_payments') or {}).get('enabled') is True)
         url=session.get('url','');parsed=urlsplit(url)
         if parsed.scheme!='https' or parsed.hostname!='checkout.stripe.com':
             raise ValueError('Stripe returned an unsupported checkout address.')
@@ -144,6 +157,9 @@ def _sync(order,api):
     _check(session.get('metadata',{}).get('panelplay_order')==order['id'])
     _check(session.get('livemode')==(order['mode']=='live') and session.get('mode')=='payment')
     _check(session.get('currency')=='usd' and session.get('amount_total')==order['amount'])
+    managed=order.get('checkoutSchema')==3
+    if managed:
+        _check((session.get('managed_payments') or {}).get('enabled') is True)
     if session.get('payment_status')!='paid' or session.get('status')!='complete':
         order['status']='expired' if session.get('status')=='expired' else 'pending'
         _save(order);return public(order)
@@ -153,14 +169,24 @@ def _sync(order,api):
     _check(intent.get('metadata',{}).get('panelplay_order')==order['id'])
     charge=intent.get('latest_charge')
     _check(isinstance(charge,dict) and charge.get('paid') is True and charge.get('captured') is True)
-    _check(charge.get('payment_intent')==intent['id'] and charge.get('amount')==order['amount'] and charge.get('currency')=='usd')
-    refunded=charge.get('amount_refunded',0);_check(type(refunded) is int and 0<=refunded<=order['amount'])
+    _check(charge.get('payment_intent')==intent['id'])
+    charge_amount,charge_currency=charge.get('amount'),charge.get('currency')
+    _check(type(charge_amount) is int and charge_amount>0)
+    if managed and charge_currency!='usd':
+        # Stripe keeps Checkout and PaymentIntent in integration currency. If
+        # the charge reports the buyer's currency, verify Stripe's presentation.
+        shown=session.get('presentment_details') or intent.get('presentment_details') or {}
+        _check(charge_currency==shown.get('presentment_currency') and
+               charge_amount==shown.get('presentment_amount'))
+    else:
+        _check(charge_amount==order['amount'] and charge_currency=='usd')
+    refunded=charge.get('amount_refunded',0);_check(type(refunded) is int and 0<=refunded<=charge_amount)
     blocked=False
     if charge.get('disputed'):
         disputes=_dict(api.v1.disputes.list({'payment_intent':intent['id'],'limit':100}))
         blocked=bool(disputes.get('has_more')) or not disputes.get('data') or any(d.get('status') not in {'won','warning_closed'} for d in disputes['data'])
-    target=0 if blocked else order['credits']*(order['amount']-refunded)//order['amount']
-    state='disputed' if blocked else 'refunded' if refunded==order['amount'] else 'partially_refunded' if refunded else 'paid'
+    target=0 if blocked else order['credits']*(charge_amount-refunded)//charge_amount
+    state='disputed' if blocked else 'refunded' if refunded==charge_amount else 'partially_refunded' if refunded else 'paid'
     order.update(status=state,refunded=refunded,paymentIntent=intent['id'],credited=target)
     # Save desired state first. The account ledger is the atomic source of truth
     # for how many credits were applied; a replay repairs either crash boundary.
