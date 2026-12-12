@@ -2,6 +2,7 @@ import io
 import json
 import os
 from pathlib import Path
+from html import unescape
 import re
 import sys
 import tempfile
@@ -228,6 +229,44 @@ class HostedTests(unittest.TestCase):
             self.assertEqual(self.request(self.b,'/api/account').get_json()['balance'],1500)
             self.assertEqual(self.request(self.b,'/api/productions/'+wb['id']).get_json()['status'],'ready')
 
+    def test_admin_catalog_tracks_each_import_without_replacing_the_featured_story(self):
+        from story_details import STORIES
+        admin = self.app.test_client()
+        csrf = self.login(admin, True)
+        page = self.request(admin, '/admin').text
+        self.assertIn('0 of 15 published', page)
+        self.assertIn('Missing (15)', page)
+        self.assertEqual(self.request(admin, '/admin/import', 'POST').status_code, 403)
+        for number, (slug, story) in enumerate(STORIES.items(), 1):
+            bundle = io.BytesIO()
+            episode_bundle.export_bundle(dict(self.book, title=story['title']), bundle)
+            bundle.seek(0)
+            response = self.request(admin, '/admin/import', 'POST',
+                                    data={'csrf': csrf, 'bundle': (bundle, 'story.zip')})
+            self.assertEqual(response.status_code, 302)
+            page = self.request(admin, '/admin').text
+            self.assertIn(f"Imported: {story['title']} · 3 pages", unescape(page))
+            self.assertIn(f'{number} of 15 published', page)
+            self.assertIn(f'href="/#episode/{slug}"', page)
+            self.assertNotIn('PRIVATE-SCRIPT', page)
+            if number < 15:
+                self.assertIn(f'Missing ({15-number})', page)
+        self.assertIn('All stories are published.', page)
+        self.assertNotIn('Missing (', page)
+        self.assertNotIn('Imported:', self.request(admin, '/admin').text)
+        self.assertEqual(len(self.request(self.a, '/api/catalog').get_json()['items']), 15)
+        self.assertEqual(self.request(self.a, '/api/episode').get_json()['id'], 'cheap-ex')
+
+    def test_admin_upload_size_error_is_not_a_photo_error(self):
+        admin = self.app.test_client()
+        csrf = self.login(admin, True)
+        self.app.config['MAX_CONTENT_LENGTH'] = 100
+        response = self.request(admin, '/admin/import', 'POST',
+                                data={'csrf': csrf, 'bundle': (io.BytesIO(b'x'*200), 'story.zip')})
+        self.assertEqual(response.status_code, 413)
+        self.assertIn('100 MB', response.get_json()['error'])
+        self.assertNotIn('photo', response.get_json()['error'])
+
     def test_admin_private_import_and_idempotent_credit_grant(self):
         ca=self.login(self.a);self.request(self.a,'/api/account')
         owner=self.request(self.a,'/api/account').get_json()['spaceId']
@@ -239,6 +278,10 @@ class HostedTests(unittest.TestCase):
         bundle.seek(0)
         response=self.request(admin,'/admin/import','POST',data={'csrf':csrf,'bundle':(bundle,'episode.zip')})
         self.assertEqual(response.status_code,302,response.get_json())
+        page = self.request(admin, '/admin').text
+        self.assertIn('Imported: Before the Rain Stops · 3 pages', page)
+        self.assertIn('Not listed on the home page', page)
+        self.assertIn('0 of 15 published', page)
         imported=json.loads((Path(self.temp.name)/'player-featured.json').read_text())['storyboardId']
         self.assertNotEqual(imported,self.book['id'])
         self.assertEqual(self.request(self.a,'/api/episode').get_json()['title'],'Before the Rain Stops')

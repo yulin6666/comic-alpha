@@ -1,3 +1,32 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PanelPlay · Admin</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/hosting.css"></head>
-<body><main class="admin-page"><div class="page-heading"><h1>Stories & beta credits</h1><form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Sign Out</button></form></div><section class="panel"><h2>Current Story</h2><p>{{ current.title ~ ' · ' ~ current.pages ~ ' pages' if current else 'No story yet. Upload a private story bundle exported from your local workspace.' }}</p><form action="/admin/import" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="field">Story bundle ZIP (up to 100 MB)<input type="file" name="bundle" accept=".zip,application/zip" required></label><button class="btn primary">Import & Feature Story</button></form><p class="hint">Updates apply to new comics. Existing comics keep their own story snapshot. Do not upload user photos or personal comic exports here.</p></section><section class="panel"><h2>Visitor Workspaces</h2><p>Stripe checkout is available when configured. Each page costs 300 credits. New workspaces receive 1,500 welcome credits. Unfinished drawing credits are refunded automatically. Visitors can save a recovery key in Profile.</p><div class="table-scroll"><table><thead><tr><th>Name / Workspace ID</th><th>Comics</th><th>Balance</th><th>Add Beta Credits</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.name }}<br><small>{{ row.id }}</small></td><td>{{ row.works }}</td><td>{{ row.balance }}</td><td><form action="/admin/credits" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="visitor" value="{{ row.id }}"><input type="hidden" name="requestId" value="{{ request_id }}-{{ row.id }}"><input type="number" name="amount" value="1500" min="1" max="100000" required aria-label="Credits to add"><button class="btn">Add Credits</button></form></td></tr>{% else %}<tr><td colspan="4">No visitors yet</td></tr>{% endfor %}</tbody></table></div></section></main></body></html>
+<body><main class="admin-page"><div class="page-heading"><h1>Stories & beta credits</h1><form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Sign Out</button></form></div>
+<section class="panel">
+  <h2>Import a story</h2>
+  {% if imported %}
+  <div class="import-result" role="status">
+    <strong>Imported: {{ imported.title }} · {{ imported.pages }} {{ 'page' if imported.pages == 1 else 'pages' }}</strong>
+    <div>{{ 'Added to the home catalog.' if imported.listed else 'Not listed on the home page. The title is not in the publication list.' }}</div>
+  </div>
+  {% endif %}
+  <form action="/admin/import" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field">Story bundle ZIP (up to 100 MB)<input type="file" name="bundle" accept=".zip,application/zip" required></label>
+    <button class="btn primary">Import Story</button>
+  </form>
+  <p class="hint">Upload one private story bundle at a time. Updates apply to new comics only. Do not upload user photos or personal comic exports here.</p>
+</section>
+<section class="panel">
+  <h2>Home catalog · {{ published|length }} of {{ total }} published</h2>
+  {% if missing %}
+  <h3>Missing ({{ missing|length }})</h3>
+  <ul class="admin-stories">{% for title in missing %}<li>{{ title }}</li>{% endfor %}</ul>
+  {% else %}
+  <p>All stories are published.</p>
+  {% endif %}
+  {% if published %}
+  <h3>Published ({{ published|length }})</h3>
+  <ul class="admin-stories">{% for story in published %}<li><a href="/#episode/{{ story.slug }}">{{ story.title }}</a></li>{% endfor %}</ul>
+  {% endif %}
+</section>
+<section class="panel"><h2>Visitor Workspaces</h2><p>Stripe checkout is available when configured. Each page costs 300 credits. New workspaces receive 1,500 welcome credits. Unfinished drawing credits are refunded automatically. Visitors can save a recovery key in Profile.</p><div class="table-scroll"><table><thead><tr><th>Name / Workspace ID</th><th>Comics</th><th>Balance</th><th>Add Beta Credits</th></tr></thead><tbody>{% for row in rows %}<tr><td>{{ row.name }}<br><small>{{ row.id }}</small></td><td>{{ row.works }}</td><td>{{ row.balance }}</td><td><form action="/admin/credits" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="visitor" value="{{ row.id }}"><input type="hidden" name="requestId" value="{{ request_id }}-{{ row.id }}"><input type="number" name="amount" value="1500" min="1" max="100000" required aria-label="Credits to add"><button class="btn">Add Credits</button></form></td></tr>{% else %}<tr><td colspan="4">No visitors yet</td></tr>{% endfor %}</tbody></table></div></section></main></body></html>

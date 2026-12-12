@@ -1,1 +1,7 @@
 .access-body{display:grid;min-height:100svh;place-items:center;padding:24px}.access-panel{max-width:520px;width:100%;padding:36px}.access-panel .eyebrow{display:block;margin-top:36px}.access-panel h1{font-size:clamp(26px,5vw,38px);line-height:1.25}.access-panel p{line-height:1.8;color:var(--muted,#a0a0aa)}.access-panel form{margin-top:24px}.admin-page{max-width:1100px;margin:40px auto;padding:24px}.admin-page .panel{margin-bottom:24px}.admin-page input[type=number]{width:100px}.admin-page small{overflow-wrap:anywhere}.admin-page form{display:flex;gap:12px;flex-wrap:wrap;align-items:center}.admin-page .field{width:100%}
+
+.admin-page .import-result{padding:12px 16px;margin-bottom:16px;border-left:3px solid var(--gold);background:var(--raised);overflow-wrap:anywhere}
+.admin-page .admin-stories{columns:2 300px;column-gap:32px;padding-left:22px}
+.admin-page .admin-stories li{break-inside:avoid;margin-bottom:6px;overflow-wrap:anywhere}
+.admin-page .admin-stories a{color:var(--gold);text-decoration:underline;text-underline-offset:3px}
+.admin-page input[type=file]{max-width:100%}

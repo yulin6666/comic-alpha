@@ -15,6 +15,7 @@ import episode_bundle
 import hosted_settings
 import storage
 import presentation
+from story_details import STORIES
 from tenancy import OWNER, VISITOR_ID, visitor, visitors
 from paths import data_root
 
@@ -123,17 +124,27 @@ def install(app):
             with visitor(identity):
                 value=account.public()
                 rows.append({'id':identity,'name':value['name'],'balance':value['balance'],'works':len(storage.listing('productions'))})
-        try:
-            import featured
-            book=featured.book(); current={'title':presentation.title(book['title']),'pages':len(book['pages'])}
-        except FileNotFoundError:current=None
-        return render_template('admin.html',csrf=csrf_token(),rows=rows,current=current,request_id=uuid.uuid4().hex)
+        import featured
+        pins = featured.selections()
+        published, missing = [], []
+        for slug, story in STORIES.items():
+            if slug in pins:
+                published.append({'slug': slug, 'title': story['title']})
+            else:
+                missing.append(story['title'])
+        return render_template('admin.html', csrf=csrf_token(), rows=rows, published=published,
+                               missing=missing, total=len(STORIES), imported=session.pop('admin_import', None),
+                               request_id=uuid.uuid4().hex)
 
     @app.post('/admin/import')
     def admin_import():
         upload=request.files.get('bundle')
         if not upload:raise ValueError('Choose the private story ZIP exported from your local workspace.')
-        episode_bundle.import_bundle(upload.stream)
+        result = episode_bundle.import_bundle(upload.stream)
+        session['admin_import'] = {
+            'title': presentation.title(result['title']), 'pages': result['pageCount'],
+            'listed': any(story['title'] == result['title'] for story in STORIES.values()),
+        }
         return redirect('/admin')
 
     @app.post('/admin/credits')
@@ -147,5 +158,6 @@ def install(app):
 
     @app.post('/admin/logout')
     def admin_logout():
+        session.pop('admin_import', None)
         session.pop('admin',None)
         return redirect('/admin/login')

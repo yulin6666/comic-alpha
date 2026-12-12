@@ -65,6 +65,8 @@ def create_app():
                              type(error).__name__,getattr(error,'code',None),getattr(error,'param',None))
             return jsonify(error='Unable to confirm with Stripe. Please retry; keep the same checkout attempt.'),503
         if isinstance(error,HTTPException):
+            if error.code == 413 and request.path == '/admin/import':
+                return jsonify(error='Story bundles must be 100 MB or smaller.'), 413
             return jsonify(error='Upload too large. Each photo must be 12 MB or smaller.' if error.code==413 else error.description),error.code
         if isinstance(error,FileNotFoundError):
             return jsonify(error=presentation.job_error(str(error))),404
