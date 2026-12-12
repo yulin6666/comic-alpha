@@ -1,4 +1,5 @@
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -266,6 +267,71 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertIn('100 MB', response.get_json()['error'])
         self.assertNotIn('photo', response.get_json()['error'])
+
+    def test_admin_chunk_retry_integrity_and_session_isolation(self):
+        from bundle_upload import CHUNK
+        csrf = self.login(self.a, True)
+        other = self.login(self.b, True)
+        # Random pixels keep the fixture ZIP larger than two full chunks.
+        root = storage.folder('storyboards', self.book['id'])
+        Image.frombytes('RGB', (900, 900), os.urandom(900*900*3)).save(root/'page-1.png')
+        bundle = io.BytesIO()
+        title = 'My Cheap Ex Is About to Pay'
+        episode_bundle.export_bundle(dict(self.book, title=title), bundle)
+        raw = bundle.getvalue()
+        self.assertTrue(2 * CHUNK < len(raw) < 3 * CHUNK)
+        digest = hashlib.sha256(raw).hexdigest()
+
+        def send(offset, client=self.a, token=csrf, data=None, sha=digest, size=len(raw)):
+            return self.request(client, '/admin/import/chunk', 'POST',
+                                headers={'X-CSRF-Token': token, 'X-Upload-SHA256': sha,
+                                         'X-Upload-Offset': str(offset), 'X-Upload-Size': str(size)},
+                                content_type='application/octet-stream',
+                                data=raw[offset:offset+CHUNK] if data is None else data)
+
+        self.assertEqual(send(0, self.app.test_client()).status_code, 302)
+        self.assertEqual(send(0, token='bad').status_code, 403)
+        self.assertEqual(send(0, size=episode_bundle.MAX_ARCHIVE + 1).status_code, 400)
+        self.assertEqual(send(0, data=b'x'*(CHUNK+1)).status_code, 413)
+        self.assertEqual(send(0, data=b'short').status_code, 400)
+        self.assertEqual(send(1).status_code, 400)
+        self.assertEqual(send(CHUNK).get_json()['nextOffset'], 0)
+        self.assertEqual(send(0).get_json(), {'complete':False, 'nextOffset':CHUNK})
+        self.assertEqual(send(0, self.b, other).status_code, 409)
+        self.assertEqual(send(CHUNK, self.b, other).status_code, 409)
+        self.assertEqual(send(0, data=b'x'*CHUNK).status_code, 409)
+        self.assertEqual(send(0).get_json()['nextOffset'], CHUNK)
+        self.assertEqual(send(2*CHUNK).get_json()['nextOffset'], CHUNK)
+        self.assertEqual(send(CHUNK).get_json()['nextOffset'], 2*CHUNK)
+        self.assertEqual(self.request(self.a, '/api/catalog').get_json()['items'], [])
+        with patch.object(episode_bundle, 'import_bundle', wraps=episode_bundle.import_bundle) as importer:
+            result = send(2*CHUNK)
+            self.assertEqual(result.get_json(), {'complete':True, 'nextOffset':len(raw),
+                                                  'title':title, 'pageCount':3})
+            self.assertEqual(send(2*CHUNK).get_json(), result.get_json())
+            self.assertEqual(send(0, data=b'z'*CHUNK).status_code, 409)
+            importer.assert_called_once()
+        self.assertEqual(self.request(self.a, '/api/catalog').get_json()['items'][0]['id'], 'cheap-ex')
+
+    def test_admin_chunk_failure_and_stale_upload_release_slot(self):
+        from bundle_upload import CHUNK, IDLE_SECONDS
+        csrf = self.login(self.a, True)
+        other = self.login(self.b, True)
+
+        def send(client, token, size, data, digest='0'*64):
+            return self.request(client, '/admin/import/chunk', 'POST',
+                                headers={'X-CSRF-Token':token, 'X-Upload-SHA256':digest,
+                                         'X-Upload-Size':str(size), 'X-Upload-Offset':'0'},
+                                content_type='application/octet-stream', data=data)
+
+        self.assertEqual(send(self.a, csrf, CHUNK+1, b'x'*CHUNK).status_code, 200)
+        self.assertEqual(send(self.b, other, 1, b'y').status_code, 409)
+        with patch('bundle_upload.time.monotonic', return_value=time.monotonic()+IDLE_SECONDS+1):
+            result = send(self.b, other, 1, b'y')
+            self.assertEqual(result.status_code, 400)
+            self.assertIn('digest mismatch', result.get_json()['error'])
+        self.assertEqual(send(self.a, csrf, 1, b'x', hashlib.sha256(b'x').hexdigest()).status_code, 400)
+        self.assertEqual(send(self.b, other, 1, b'y').status_code, 400)
 
     def test_admin_private_import_and_idempotent_credit_grant(self):
         ca=self.login(self.a);self.request(self.a,'/api/account')

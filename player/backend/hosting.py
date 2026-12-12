@@ -12,6 +12,7 @@ from flask import abort, jsonify, redirect, render_template, request, session, g
 from werkzeug.middleware.proxy_fix import ProxyFix
 import account
 import episode_bundle
+from bundle_upload import BundleUpload
 import hosted_settings
 import storage
 import presentation
@@ -135,6 +136,9 @@ def install(app):
         return render_template('admin.html', csrf=csrf_token(), rows=rows, published=published,
                                missing=missing, total=len(STORIES), imported=session.pop('admin_import', None),
                                request_id=uuid.uuid4().hex)
+
+    # Same hosted admin authentication, origin and CSRF checks as the form.
+    app.add_url_rule('/admin/import/chunk', 'admin_import_chunk', BundleUpload().receive, methods=['POST'])
 
     @app.post('/admin/import')
     def admin_import():
