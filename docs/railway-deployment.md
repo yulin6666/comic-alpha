@@ -1,372 +1,181 @@
-# Railway 部署文档：公网、多账号、独立创作空间
+# 把 ComicPerfect 部署到 Railway
 
-更新日期：2026-12-11。适用于本仓库 `main` 分支，代码来源提交 `420191b`。本文按已经落地的代码编写；架构和验证范围见 [云端实现说明](cloud-architecture.md)。
+从第 1 步开始，做到第 9 步，你就可以用两个账号验证各自的作品空间。本文使用 Railway 提供的网址、Auth0 邮箱登录和 OpenAI 生成漫画。代码已经在 GitHub，配置在 Railway 网页上完成。
 
-本仓库包含公网多账号版本的代码与部署配置，尚未创建 Railway 线上资源。生产身份服务、模型账号、域名和 Bucket 需要由运营方提供。
+## 第 1 步　在 Railway 创建空项目
 
-## 1. 部署后是什么系统
+1. 登录 [Railway 控制台](https://railway.com/dashboard)。
+2. 点 **New Project → Empty Project**，项目名可以填 `comic-alpha`。
+3. 进入项目，确认顶部选中 `production` 环境。后面所有 Railway 操作都在这张项目画布里完成。
 
-用户经 OIDC 身份服务登录，每个账号自动获得一个独立创作空间。作品和创作记忆保存到 PostgreSQL，图片保存在私有对象存储。用户不需要填写平台 API Key。
+## 第 2 步　添加数据库和图片存储
 
-生成请求先落数据库，再由独立 Worker 执行。浏览器可以查看进度、下载已完成结果、导出空间和退出登录。本机 / 桌面运行方式继续保留。
+1. 在画布点 **+ New**，搜索 **PostgreSQL** 并添加。把数据库服务名设为 `Postgres`，用来存账号、草稿和任务。
+2. 再点 **+ New → Bucket**，创建一个私有存储桶，显示名填 `media`，用来存漫画图片。
+3. 如果画布顶部出现待发布改动，点 **Deploy**。等数据库可用，点开 **media → Credentials**，确认能看到 Bucket 名和访问凭据。
 
-需要四项 Railway 资源：
+服务名的大小写按上面填写，第 6 步的配置会按这两个名字自动取值。[Railway 数据库说明](https://docs.railway.com/databases/postgresql) · [Bucket 变量说明](https://docs.railway.com/storage-buckets)
 
-| 资源名示例 | 类型 | 职责 | 公网入口 |
-| --- | --- | --- | --- |
-| Web | 仓库构建的应用服务 | 前端、登录、API、私有图片读取 | 一个 HTTPS 域名 |
-| Worker | 与 Web 相同的代码镜像 | AI 生成、封面、分镜和长操作 | 不配置域名 |
-| Postgres | PostgreSQL | 用户、会话、空间、任务、额度 | 使用私网连接 |
-| Media | 新建私有 Bucket | 图片、参考素材等二进制资产 | 不开放公共 Bucket |
+## 第 3 步　创建 Web，拿到网站地址
 
-另外需要一个支持 OIDC 的身份服务。当前不需要 Redis，也不需要给 Web / Worker 挂共享 Volume。
+1. 在画布点 **+ New → Empty Service**，把服务命名为 `Web`。
+2. 打开 **Web → Settings → Networking → Public Networking → Generate Domain**。如果要求填写目标端口，填 `8080`。
+3. 复制生成的域名，在前面加上 `https://`，末尾不加斜线。比如域名是 `comic-production-1234.up.railway.app`，你就记下 `https://comic-production-1234.up.railway.app`。
 
-## 2. 代码仓库与后续更新
+下文的 **网站地址** 都指这一步拿到的真实地址。此时网页还没部署，先拿到域名就可以继续。[Railway 公网域名说明](https://docs.railway.com/networking/public-networking)
 
-远程仓库为 `yulin6666/comic-alpha`，部署分支为 `main`。后续修改可以在本地目录提交并推送：
+## 第 4 步　在 Auth0 开通登录，拿到三项 OIDC 配置
 
-```bash
-cd /path/to/comic-alpha
-git status
-git add .
-git commit -m "Describe your changes"
-git push -u origin main
-```
+1. 注册 [Auth0](https://auth0.com/signup)，进入控制台。如果提示创建 Tenant，按页面提示完成。
+2. 点 **Applications → Applications → Create Application**，名称填 `ComicPerfect`，类型选 **Regular Web Application**，点 **Create**。
+3. 进入该应用的 **Settings**。假设第 3 步的网站地址是 `https://comic-production-1234.up.railway.app`，按下表填三行。**把示例域名换成自己的域名**，保留表中的路径，然后点 **Save Changes**。
 
-远程仓库是 `yulin6666/comic-alpha`。提交并推送后，在 Railway 选择 `main` 分支。
+   | Auth0 页面上的字段 | 填写示例 |
+   | --- | --- |
+   | Application Login URI | `https://comic-production-1234.up.railway.app/auth/login` |
+   | Allowed Callback URLs | `https://comic-production-1234.up.railway.app/auth/callback` |
+   | Allowed Web Origins | `https://comic-production-1234.up.railway.app` |
 
-推送后查看 GitHub 的 `Public cloud checks` 工作流。它会执行迁移、PostgreSQL 测试、前端测试、依赖审计、Docker 构建和镜像私有资料排除检查。
+4. 在应用的 **Credentials** 里将认证方式设为 **Client Secret (Basic)** 并保存。在应用的 **Connections** 里启用邮箱密码连接，通常叫 `Username-Password-Authentication`。要让访客自行注册，在 **Authentication → Database → 对应连接** 中确认 **Disable Sign Ups** 已关闭。
+5. 取出下面三项。保留 Auth0 页面，第 6 步会把它们填进 Railway。
 
-## 3. 提前准备
+   | 第 6 步要填的变量 | 去哪里取值 |
+   | --- | --- |
+   | `OIDC_ISSUER_URL` | **Settings → Domain**。例如 Domain 是 `dev-abc.us.auth0.com`，就填 `https://dev-abc.us.auth0.com/`，保留最后的 `/`。 |
+   | `OIDC_CLIENT_ID` | **Settings → Client ID**，原样复制。 |
+   | `OIDC_CLIENT_SECRET` | **Credentials → Client Secret**，显示后复制。真实值只填进 Railway。 |
 
-- Railway 项目权限与付费资源预算。
-- 一个正式域名，或先使用 Railway 生成的 HTTPS 域名。
-- OIDC 服务的 issuer、Client ID、Client Secret。
-- 可正常使用所选文字与图片模型的 API Key。
-- PostgreSQL、私有 Bucket 的管理权限。
-- 生产与预发布环境的区分，以及账号支持 / 数据删除的联系渠道。
+如果想确认 issuer，在浏览器打开 `https://你的Auth0域名/.well-known/openid-configuration`，复制其中 `issuer` 字段的值。[Auth0 应用设置](https://auth0.com/docs/get-started/applications/application-settings) · [客户端凭据](https://auth0.com/docs/get-started/applications/credentials)
 
-建议先部署预发布环境。预发布与生产使用不同数据库、Bucket、OIDC 应用及供应商额度，避免测试清理影响正式数据。
+## 第 5 步　准备 AI 密钥和网站密钥
 
-首期可从 Web 1 GiB 内存、Worker 2 GiB 内存、一个 Worker 实例开始观察。它们是起始配置建议，不是容量保证；以实际图片尺寸、队列时长和内存峰值调整。平台资源费、存储 / 流量费与 AI 供应商费用分别计算。
+1. 登录 [OpenAI API Keys](https://platform.openai.com/api-keys)，在用于运营网站的项目里创建一个 Secret Key。确认该项目有 API 余额或已启用计费。
+2. 从该项目有权使用的模型中，记下**一个文字模型 ID** 和**一个图片模型 ID**。文字模型需要支持 Chat Completions，图片模型需要支持 Images API 的生成和编辑。第 6 步填模型的 API 名称。[OpenAI 模型目录](https://developers.openai.com/api/docs/models)
+3. 在你自己电脑的终端运行下面这行，复制输出的整串字符。它是网站自己的 `SECRET_KEY`，生成一次即可。
 
-## 4. 配置身份服务
+   ```bash
+   openssl rand -hex 32
+   ```
 
-应用使用 OIDC Authorization Code + PKCE，默认采用 `client_secret_basic` 交换令牌。它会检查 state、nonce 与签名 ID Token，并按 issuer + subject 识别账号。
+## 第 6 步　在 Railway 填变量，部署 Web
 
-以 Auth0 为例：
+1. 回到 **Railway → Web → Variables → RAW Editor**，粘贴下面整段。把 **8 处尖括号占位符**连同尖括号一起换成自己的值，形如 `${{Postgres.DATABASE_URL}}` 的引用保留原样。这里是 Railway 的变量编辑器，密钥不用写进 GitHub。
 
-1. 创建 **Regular Web Application**。
-2. 开启该应用的 OIDC 与 Authorization Code，允许 `openid profile email`。
-3. 启用你需要的账号连接、注册、账号验证、找回密码和 MFA 策略。
-4. 在 [客户端凭据设置](https://auth0.com/docs/get-started/applications/credentials) 中配置 **Client Secret Basic**，与应用默认行为匹配。
-5. 填写下表中的正式地址，并保存设置。
-6. 把 Client ID、Client Secret 和准确的 issuer 写入 Railway Variables。
+   ```dotenv
+   APP_MODE=cloud
+   PORT=8080
+   PUBLIC_BASE_URL=<第3步的网站地址>
+   OIDC_ISSUER_URL=<第4步的issuer完整地址>
+   OIDC_CLIENT_ID=<第4步的Client ID>
+   OIDC_CLIENT_SECRET=<第4步的Client Secret>
+   SECRET_KEY=<第5步终端生成的随机字符串>
+   OPENAI_API_KEY=<第5步的OpenAI密钥>
+   AI_TEXT_PROVIDER=openai
+   AI_TEXT_MODEL=<第5步的文字模型ID>
+   AI_IMAGE_PROVIDER=openai
+   AI_IMAGE_MODEL=<第5步的图片模型ID>
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   S3_BUCKET=${{media.BUCKET}}
+   S3_ENDPOINT_URL=${{media.ENDPOINT}}
+   S3_REGION=${{media.REGION}}
+   S3_ACCESS_KEY_ID=${{media.ACCESS_KEY_ID}}
+   S3_SECRET_ACCESS_KEY=${{media.SECRET_ACCESS_KEY}}
+   ALLOW_REGISTRATION=true
+   NEW_USER_CREDITS=0
+   GENERATION_ENABLED=true
+   DAILY_GENERATION_BUDGET=1000
+   ```
 
-| 身份服务配置 | 示例 |
+2. 保存变量。到 **Web → Settings → Deploy**，把 **Pre-deploy Command** 填为 `alembic upgrade head`，把 **Healthcheck Path** 填为 `/api/readyz`。启动命令和构建命令都留空，Railway 会使用仓库里的 Dockerfile。
+3. 到 **Web → Settings → Source → Connect Repo**，选 `yulin6666/comic-alpha`，分支选 `main`，**Root Directory** 保持仓库根目录 `/`。如果找不到仓库，按页面提示给 Railway 的 GitHub App 授予该仓库的访问权限。
+4. 点画布顶部 **Deploy** 应用待发布改动。在 **Web → Deployments** 等部署成功，再用浏览器打开 **网站地址加上 `/api/readyz`**。看到 `{"status":"ok"}`，说明网站已启动且能读到数据库。
+
+## 第 7 步　创建 Worker，让网站能生成漫画
+
+1. 在同一画布点 **+ New → Empty Service**，命名为 `Worker`。
+2. 打开 **Worker → Variables → RAW Editor**，原样粘贴并保存下面这段。它读取 Web 配好的登录密钥和 AI 配置，以及同一个数据库和图片桶。[Railway 变量引用说明](https://docs.railway.com/variables)
+
+   ```dotenv
+   APP_MODE=cloud
+   PUBLIC_BASE_URL=${{Web.PUBLIC_BASE_URL}}
+   SECRET_KEY=${{Web.SECRET_KEY}}
+   OIDC_ISSUER_URL=${{Web.OIDC_ISSUER_URL}}
+   OIDC_CLIENT_ID=${{Web.OIDC_CLIENT_ID}}
+   OIDC_CLIENT_SECRET=${{Web.OIDC_CLIENT_SECRET}}
+   AI_TEXT_PROVIDER=${{Web.AI_TEXT_PROVIDER}}
+   AI_TEXT_MODEL=${{Web.AI_TEXT_MODEL}}
+   AI_IMAGE_PROVIDER=${{Web.AI_IMAGE_PROVIDER}}
+   AI_IMAGE_MODEL=${{Web.AI_IMAGE_MODEL}}
+   OPENAI_API_KEY=${{Web.OPENAI_API_KEY}}
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   S3_BUCKET=${{media.BUCKET}}
+   S3_ENDPOINT_URL=${{media.ENDPOINT}}
+   S3_REGION=${{media.REGION}}
+   S3_ACCESS_KEY_ID=${{media.ACCESS_KEY_ID}}
+   S3_SECRET_ACCESS_KEY=${{media.SECRET_ACCESS_KEY}}
+   ALLOW_REGISTRATION=${{Web.ALLOW_REGISTRATION}}
+   NEW_USER_CREDITS=${{Web.NEW_USER_CREDITS}}
+   GENERATION_ENABLED=${{Web.GENERATION_ENABLED}}
+   DAILY_GENERATION_BUDGET=${{Web.DAILY_GENERATION_BUDGET}}
+   ```
+
+3. 到 **Worker → Settings → Deploy**，把 **Start Command** 填为 `python -m cloud.worker`。**Pre-deploy Command**、**Healthcheck Path** 和公网域名都留空。
+4. 到 **Worker → Settings → Source → Connect Repo**，同样选择 `yulin6666/comic-alpha` 的 `main` 分支，根目录保持 `/`，构建命令留空。点 **Deploy**，在 **Worker → Deployments** 确认它持续运行。
+
+## 第 8 步　注册第一个账号，给自己加 30 点测试额度
+
+1. 浏览器打开第 3 步的网站地址，点 **登录或创建账号**，在 Auth0 注册并登录。返回网站后点侧栏底部的 **云端账号与额度**，在「我的账号与创作空间」里复制**账号编号**。新账号显示 0 点是第 6 步设定的初始额度。
+2. 在自己 Mac 的终端登录 Railway CLI。已装好 CLI 的可以跳过第一行。[Railway CLI 安装说明](https://docs.railway.com/cli)
+
+   ```bash
+   brew install railway
+   railway login
+   ```
+
+3. 回到 Railway 画布，右键 **Web → Copy SSH Command**。把复制的命令粘到本机终端运行。首次连接按提示注册 SSH 密钥。连上 Web 容器后，再运行下面两行。[Railway SSH 说明](https://docs.railway.com/cli/ssh)
+
+   ```bash
+   cd /app/backend
+   python -m cloud.admin check
+   ```
+
+4. 看到 `Database and private bucket: OK` 后，把下面的 `USER_UUID` 换成第 1 项复制的**账号编号**，执行一次。看到 `Credits granted` 后，回网站点 **刷新状态**，余额应为 **30**。
+
+   ```bash
+   python -m cloud.admin grant --user-id USER_UUID --credits 30
+   ```
+
+## 第 9 步　用两个账号验收，再把网址发给用户
+
+1. **验证生成。** 用第一个账号 A 新建一个有明显标题的草稿，生成一页分镜和一张漫画图。在「我的账号与创作空间 → 最近生成任务」看到「已完成」，刷新后还能查看结果。这一步会使用你的模型 API 额度。
+2. **验证账号隔离。** 用另一个浏览器配置文件注册账号 B。B 应看到自己的空白空间。把 A 的同站漫画图片地址复制到 B 的浏览器打开，应返回 `404`。再切回 A，确认同一张图仍能打开。
+3. **验证保存。** 等所有生成任务完成，重新部署 Web 和 Worker。回到 A，确认草稿、图片和任务记录还在，点「导出全部作品」能下载 ZIP。
+4. **决定访客能用多少。** 保持 `NEW_USER_CREDITS=0` 时，访客可注册，由你按第 8 步发点后开始生成。要让访客注册后立即试用，就在 Web 修改 `NEW_USER_CREDITS` 为你愿意赠送的点数，并发布 Web、Worker 的变量改动。该值只影响此后新建的账号。`DAILY_GENERATION_BUDGET` 的单位是全站每日点数，模型费用以供应商账单为准。
+5. 为 Postgres 开启备份，为图片桶保存独立副本。确认能从备份恢复作品和图片后，把第 3 步的 **Web 网站地址** 发给用户。[Railway 备份说明](https://docs.railway.com/volumes/backups)
+
+<details>
+<summary>卡住时按现象查</summary>
+
+| 看到的现象 | 先检查哪里 |
 | --- | --- |
-| Application Login URI | `https://comic.example.com/auth/login` |
-| Allowed Callback URLs | `https://comic.example.com/auth/callback` |
-| Allowed Web Origins | `https://comic.example.com` |
-| Issuer 示例 | `https://your-tenant.us.auth0.com/` |
-
-上述地址需要替换为真实域名。issuer 应与发现文档返回的 `issuer` 完全一致，包括结尾的斜线。不要把普通 OAuth 应用当作 OIDC 应用配置，也不要把个人 Codex OAuth 凭据填到这里。字段含义见 [Auth0 Application Settings](https://auth0.com/docs/get-started/applications/application-settings)。
-
-应用退出会撤销 ComicPerfect 自己的会话；身份服务自己的 SSO 会话由身份服务管理。共享设备上需要切换身份时，也应在身份服务退出或选择其他账号。
-
-## 5. 创建 Railway 项目与数据资源
-
-1. 创建空项目，建立 `staging` / `production` 等所需环境。
-2. 添加 PostgreSQL 服务，示例命名为 `Postgres`。
-3. 新建 Bucket，示例命名为 `Media`，选择合适区域。
-4. 在 Bucket 的 Credentials 页记录 endpoint、region、真实 bucket name 和访问凭据。
-5. 创建两个空应用服务，命名为 `Web` 与 `Worker`；先完成配置，再启用仓库自动部署。
-
-本实现使用 S3 的 virtual-hosted 寻址方式，适合新建 Railway Bucket。真实 bucket name 可能带后缀，不等于画布上的显示名。若你使用的旧 Bucket 凭据页要求 path-style，应先迁移到新 Bucket 或调整存储客户端，不能直接套用配置。参考 [Railway Storage Buckets](https://docs.railway.com/storage-buckets)。
-
-## 6. 连接仓库与构建设置
-
-Web 和 Worker 都连接同一仓库、同一代码分支。
-
-**Root Directory 必须是 Git 仓库根目录。** 本项目仓库根本身就是 `comic-alpha`，因此填写 `/` 或保持默认，不要填写 `/backend`。只有把它放进更大 monorepo 的子目录时，才设置实际的 `/comic-alpha` 子目录。
-
-镜像构建需要同时读取 `backend/`、`frontend/`、`index.html`、品牌图片和可公开的 ComicBrain 脚手架。只选择 backend 会导致 COPY 失败或前端缺失。Root Directory 行为见 [Railway Monorepo](https://docs.railway.com/deployments/monorepo)。
-
-| 配置 | Web | Worker |
-| --- | --- | --- |
-| Root Directory | `/` | `/` |
-| Dockerfile | 根目录 `Dockerfile` | 同一个 `Dockerfile` |
-| Build Command | 留空，由 Dockerfile 安装锁定依赖 | 留空 |
-| Start Command | 留空使用镜像 CMD，或填写下方 Web 命令 | 必须覆盖为下方 Worker 命令 |
-| Pre-deploy Command | `alembic upgrade head` | 留空 |
-| Pre-deploy Timeout | 可先设 300 秒 | 不适用 |
-| Healthcheck Path | `/api/readyz` | 留空 |
-| Healthcheck Timeout | 可先设 300 秒 | 不适用 |
-| 公网域名 | 配置一个 | 不配置 |
-| 应用 Volume | 不需要 | 不需要 |
-
-Web 启动命令：
-
-```text
-gunicorn --config gunicorn.conf.py wsgi:app
-```
-
-Worker 启动命令：
-
-```text
-python -m cloud.worker
-```
-
-镜像的工作目录已经是 `/app/backend`，运行用户是 `10001:10001`。Gunicorn 在 Python 配置中读取 PORT 并监听 `0.0.0.0`，启动命令不依赖 shell 展开。
-
-Railway 会检测根目录的 Dockerfile，见 [Dockerfile 构建](https://docs.railway.com/builds/dockerfiles)。无需运行 npm build、Electron 打包、macOS 公证或 `start.sh`。
-
-截至本次核对，Railway 已用 Infrastructure as Code 取代旧 Config as Code，新项目不应再依赖 `railway.toml` / `railway.json`。本文直接使用 Dashboard 配置；若以后统一管理基础设施，可迁移到新 IaC。参考 [Railway IaC](https://docs.railway.com/infrastructure-as-code)。
-
-## 7. 设置环境变量
-
-复制 [生产变量模板](../.env.production.example) 中的变量名到 Railway Variables。真实密钥只填入平台，不提交到 Git。
-
-### 7.1 Web 与 Worker 共用的必需配置
-
-| 变量 | 填写内容 |
-| --- | --- |
-| `APP_MODE` | `cloud` |
-| `PUBLIC_BASE_URL` | 正式 HTTPS 地址，例如 `https://comic.example.com`，末尾不加路径 |
-| `SECRET_KEY` | 随机密钥，至少 32 字符；Web 各实例必须一致 |
-| `DATABASE_URL` | 引用 Postgres 的私网 DATABASE_URL |
-| `OIDC_ISSUER_URL` | 身份服务 issuer，保留它要求的结尾斜线 |
-| `OIDC_CLIENT_ID` | 身份服务 Client ID |
-| `OIDC_CLIENT_SECRET` | 身份服务 Client Secret |
-| `S3_ENDPOINT_URL` | 凭据页给出的基础 endpoint，不在末尾拼 bucket 名 |
-| `S3_REGION` | Bucket 凭据页给出的 region |
-| `S3_BUCKET` | 真实 bucket name |
-| `S3_ACCESS_KEY_ID` | Bucket 访问 Key |
-| `S3_SECRET_ACCESS_KEY` | Bucket Secret |
-| `AI_TEXT_PROVIDER` | `openai` 或 `google` |
-| `AI_TEXT_MODEL` | 供应商账号已开通且通过验收的文字模型名 |
-| `AI_IMAGE_PROVIDER` | `openai` 或 `google` |
-| `AI_IMAGE_MODEL` | 供应商账号已开通且通过验收的图片模型名 |
-| `OPENAI_API_KEY` | 任一 Provider 为 openai 时必填 |
-| `GOOGLE_API_KEY` | 任一 Provider 为 google 时必填 |
-| `OPENAI_BASE_URL` | 默认 `https://api.openai.com/v1`；只允许平台配置的 HTTPS 地址 |
-
-生成随机 SECRET_KEY：
-
-```bash
-python3 -c "import secrets; print(secrets.token_hex(32))"
-```
-
-如果数据库服务命名为 Postgres，可以通过 Railway 的变量引用选择其 DATABASE_URL；引用表达式为 `${{Postgres.DATABASE_URL}}`。服务名不同应使用对应名称，建议直接使用界面的 Add Reference。不要复制面向外部访问的连接串给服务间通信。参考 [Railway Variables](https://docs.railway.com/variables)。
-
-### 7.2 注册、额度与运行参数
-
-| 变量 | 默认值 | 用途 |
-| --- | --- | --- |
-| `ALLOW_REGISTRATION` | `false` | 是否为首次出现的 OIDC 身份创建账号 |
-| `GENERATION_ENABLED` | `true` | 是否接受新的收费生成任务；维护或成本熔断时设 false |
-| `NEW_USER_CREDITS` | `0` | 仅在创建账号时发放的初始额度；修改不会追溯已有用户 |
-| `DAILY_GENERATION_BUDGET` | `1000` | 平台每日提交额度上限，按 UTC 日期切换 |
-| `JOB_TIMEOUT_SECONDS` | `900` | 后台任务总时限，允许 60–3600 秒 |
-| `WORKSPACE_MAX_BYTES` | `104857600` | 单空间文档与图片容量，默认 100 MiB |
-| `WEB_CONCURRENCY` | `2` | Gunicorn 进程数；每进程 4 个线程 |
-| `PORT` | Railway 提供 | 一般不手动设置；如域名使用指定目标端口，需与服务监听端口一致 |
-
-建议首批设置 `ALLOW_REGISTRATION=true`、`NEW_USER_CREDITS=0`。这样用户可以登录，但需要管理员发额度后才能调用模型。确认服务稳定后再决定开放多少初始额度。
-
-布尔变量使用 `true` / `false`。不要设置 `FLASK_DEBUG=1`，也不要复制本机的 `COMICBRAIN_ROOT`、`COMIC_IMAGE_DIR`、`CODEX_AUTH_FILE` 或 `COMIC_STORE` 到云端。
-
-## 8. 首次部署顺序
-
-1. 确认 Postgres 和 Media 已创建完成。
-2. 配置 Web / Worker 的变量、分支、Dockerfile 和启动命令。
-3. 为 Web 生成 Railway 域名，或绑定正式域名；把准确的 HTTPS 地址同步到 PUBLIC_BASE_URL 和 OIDC 回调白名单。
-4. 部署 Web，等待其 Pre-deploy 迁移成功。
-5. 确认 Web 日志出现 Gunicorn 的 `Listening at: http://0.0.0.0:<PORT>`。
-6. 确认 `/api/readyz` 返回 200，再启动 Worker。
-7. 用自己的账号首次登录，进入“我的账号与创作空间”，记录内部账号编号。
-8. 通过 Railway SSH 检查数据库、Bucket 并发放测试额度。
-9. 在预发布完成下一节的实际验收，再开放正式注册。
-
-迁移只由 Web 的 Pre-deploy 执行，Worker 不要同时重复迁移。Pre-deploy 在独立容器执行且不挂载应用 Volume，适合迁移数据库，不适合准备本机文件。参考 [Pre-deploy Command](https://docs.railway.com/deployments/pre-deploy-command)。
-
-Railway 负责对外 HTTPS 与证书。自定义域名按界面给出的 DNS 记录配置，并以证书正常可用为准。参考 [Public Networking](https://docs.railway.com/networking/public-networking)。
-
-## 9. 运维命令与首次发额度
-
-以下命令在运行中 Web 或 Worker 的 Railway SSH 终端执行，工作目录为 `/app/backend`。可以通过 Dashboard 打开终端，或先用 Railway CLI 登录、关联项目，再进入对应服务的 SSH。
-
-```bash
-# 确认数据库结构可查询，Bucket 凭据有访问权限
-python -m cloud.admin check
-
-# 列出内部用户编号、名称、空间编号、额度
-python -m cloud.admin users
-
-# 给指定内部用户增加 30 点；替换成真实内部 user_id
-python -m cloud.admin grant --user-id USER_UUID --credits 30
-
-# 查看任务数量与最早排队时间
-python -m cloud.admin status
-
-# 清理过期会话和限流计数
-python -m cloud.admin cleanup
-```
-
-这里的 USER_UUID 来自账号页面或 users 命令，不是邮箱，也不是 OIDC subject。
-
-额度规则：图片 / 封面 5 点，定稿准备 / 保存 5 点，系列剧情每话 3 点，其余文字任务至少 1 点。普通草稿或整个系列删除准备不扣点；章节连续性整理准备为 1 点。它们是应用额度，不等于供应商实际收费金额。
-
-## 10. 预发布与上线验收
-
-### 10.1 基础检查
-
-将示例域名替换为你的域名：
-
-```bash
-curl -i https://comic.example.com/api/health
-curl -i https://comic.example.com/api/readyz
-curl -i https://comic.example.com/api/console/workspace
-```
-
-前两项应为 200；没有登录 Cookie 时，最后一项应为 JSON 401。匿名访问图片同样不能取得图片内容。
-
-`/api/health` 检查进程存活，`/api/readyz` 检查数据库结构可访问。它们不验证 Worker、Bucket 写入或模型权限。Railway 部署健康检查也不等于上线后的持续监测，见 [Healthchecks](https://docs.railway.com/deployments/healthchecks)。
-
-### 10.2 两个真实账号验收
-
-1. 在两个浏览器配置或无痕窗口分别登录账号 A、B。
-2. A 创建文字草稿，B 的列表中不能出现 A 的内容。
-3. A 生成一页漫画，复制其图片链接，在 B 的窗口访问，应返回 404。
-4. A 的任务记录不能在 B 的任务列表或详情中读取。
-5. A 在生成过程中刷新页面，仍能在账号页面看到任务及最后结果。
-6. 两个窗口编辑同一账号草稿，旧版本保存应提示冲突，不能静默覆盖。
-7. A 准备删除草稿后确认删除，重新登录或刷新不能恢复旧草稿。
-8. 退出账号 A，旧会话不能继续访问工作区。
-
-### 10.3 持久化与供应商验收
-
-1. 运行一次真实文字生成和一次真实图片生成，确认模型权限、余额、图片尺寸及返回格式。
-2. 确认 Bucket 内有新对象，并且图片由同源鉴权接口正常读取。
-3. 重新部署 Web，再读取同一作品与图片。
-4. 重新部署 Worker，确认已完成结果仍可读取；主动中断中的任务应进入需核对状态。
-5. 导出空间 ZIP，检查文档、草稿和图片完整。
-6. 验证低余额时返回额度不足，维护开关关闭时不会接受新收费任务。
-
-真实生成会使用运营方 API 额度；本次代码测试没有替你执行真实供应商付费请求。全部通过后再面向公众开放。
-
-## 11. 队列、超时与异常任务处理
-
-HTTP 只负责提交和轮询，不应把 Gunicorn timeout 改成十几分钟来承载模型生成。Worker 默认总时限 900 秒，Web 请求超时与后台任务时限是两个设置。Railway 的代理也有请求持续与空闲限制，参考 [Networking Specs](https://docs.railway.com/networking/public-networking/specs-and-limits)。
-
-| 状态 | 处理方式 |
-| --- | --- |
-| queued | 等待 Worker；用户可取消排队并退回账号额度 |
-| running | 任务子进程正在执行，Worker 更新心跳 |
-| succeeded | 结果、文档变更与额度结算已提交 |
-| failed | 已知失败，账号预占额度退回 |
-| uncertain | 进程中断或超时，供应商结果 / 费用不明确，禁止盲目自动重试 |
-| cancelled | 排队任务已取消 |
-
-管理员核对 uncertain：
-
-```bash
-# 核对供应商用量后，结束需核对状态，并退回账号额度
-python -m cloud.admin resolve --job-id JOB_UUID --refund
-
-# 如果已发生消费且按运营规则保留这次额度，则不加 --refund
-python -m cloud.admin resolve --job-id JOB_UUID
-```
-
-同一任务不能重复核对退款。供应商预算和应用每日额度预算分开设置；应用按 UTC 切换预算，对应北京时间次日 08:00。取消或普通失败不会恢复平台当日预算，以防反复失败绕过限制。
-
-## 12. 发布更新与回滚
-
-推荐一次发布同时使用相同提交的 Web 和 Worker：
-
-1. 将 Web 的 `GENERATION_ENABLED` 设为 false 并部署，停止接受新的收费任务。
-2. 用 `python -m cloud.admin status` 等待 queued / running 清空；异常任务先核对。
-3. 备份数据库与对象存储，记录当前可回滚的提交。
-4. 部署新 Web，使数据库迁移完成，再部署同版本 Worker。
-5. 检查 readyz、登录、作品读取和一条生成任务。
-6. 恢复 `GENERATION_ENABLED=true`，确认队列继续流转。
-
-数据库变更采用兼容旧版本的扩展方式。应用回滚到旧提交不会自动撤销数据库迁移；不要直接在生产运行不清楚影响的 downgrade。需要恢复数据时，先在独立预发布环境恢复并确认，再安排生产切换。
-
-不等待任务排空就重启 Worker，可能使正在进行的供应商调用进入 uncertain；这不是重新启动 Worker 就会自动退款的情况。
-
-## 13. 备份、清理与账号删除
-
-### 13.1 备份与恢复演练
-
-- 开启 PostgreSQL 所在 Volume 的备份，选定明确的日 / 周 / 月保留策略。参考 [Railway Backups](https://docs.railway.com/volumes/backups)。
-- Bucket 需要独立的备份 / 复制安排；数据库的 Volume 备份不能代替图片备份。
-- 备份应保留 object key，数据库中的 assets 行引用这些 key。
-- 在另一环境恢复 PostgreSQL 和对应 Bucket 副本，替换连接配置后检查登录映射、作品、图片及任务记录。
-- 从生产快照恢复出来的 running 任务不能盲目再执行；在隔离环境核对状态及消费后处理。
-
-如果从自有受控机器导出 PostgreSQL，使用可到达的备份连接串，并安装 PostgreSQL 客户端。例如：
-
-```bash
-pg_dump --format=custom --file=comicperfect.dump "$BACKUP_DATABASE_URL"
-```
-
-BACKUP_DATABASE_URL 应使用 pg_dump 支持的普通 PostgreSQL URL，不能包含 SQLAlchemy 的 `+psycopg`。生产 Python 镜像没有预装 pg_dump，不能假定在应用 SSH 中直接执行这条命令。
-
-### 13.2 孤立图片清理
-
-普通删除和中断上传可能留下不可访问的旧对象。清理前使保留期覆盖你承诺的备份恢复时间。
-
-```bash
-# 默认只统计超过 90 天且不再被当前数据库引用的对象
-python -m cloud.admin gc --older-days 90
-
-# 审核统计和保留策略后才真正删除
-python -m cloud.admin gc --older-days 90 --apply
-```
-
-### 13.3 撤销会话与账号数据删除
-
-```bash
-# 撤销应用会话；封禁未来登录还需在身份服务禁用对应账号
-python -m cloud.admin revoke --user-id USER_UUID
-
-# 用户要求删除账号数据时，核对身份、导出和保留规则后执行
-python -m cloud.admin delete-user --user-id USER_UUID --confirm USER_UUID
-```
-
-删除命令要求重复准确 user_id，并拒绝删除仍有活动任务的空间。它会删除当前应用数据与该空间对象；身份服务账号、已留存备份的到期清理由各自流程处理。当前没有面向普通用户的自助账号删除按钮，应提供支持渠道。
-
-## 14. 常见问题
-
-| 现象 | 检查点 |
-| --- | --- |
-| 构建时找不到 backend / frontend | Root Directory 是否误填为 backend；Dockerfile 是否在有效仓库根 |
-| Railway 错把项目当 Node / Electron | 确认使用根目录 Dockerfile，未覆盖成 npm 启动命令 |
-| 启动报 Missing required cloud configuration | Web 与 Worker 是否都配置完整变量；没有读取本机 .env 的隐式回退 |
-| 502 / Application failed to respond | Gunicorn 是否启动，监听 PORT / 0.0.0.0，域名目标端口是否一致 |
-| 登录后回到错误页 | OIDC issuer、回调 URL、Client Secret Basic、授权码、签名及 nonce 配置 |
-| 新用户提示注册未开放 | ALLOW_REGISTRATION=false 会阻止首次建号；已有账号仍可登录 |
-| 生成提示额度不足 | 在账号页面核对内部编号，由管理员 grant 发放额度 |
-| 任务一直 queued | Worker 是否使用 python -m cloud.worker 启动，是否指向相同数据库和环境 |
-| 任务 uncertain | 核对供应商结果与费用后 resolve，不能直接重复发起大量任务 |
-| 保存提示 409 | 空间有活动任务，或另一窗口更新过版本；等待或刷新比较 |
-| 图片 404 | 是否属于当前账号，Bucket / 数据库是否配对，是否混用了预发布和生产 |
-| 存储连接失败 | 凭据页 endpoint / region / 真实 bucket name、寻址方式与权限 |
-| 换域名后看不到旧本机缓存 | 浏览器缓存按域名隔离；云端以账号数据库为准，本机旧作品没有自动上传 |
-| 平台预算不足但用户余额仍有 | 当日平台预算与用户余额独立；检查 UTC 日期与运营预算设置 |
-
-## 15. 最终上线清单
-
-- [ ] 确认 GitHub 已包含最新代码，Railway 选择对应的 main 分支。
-- [ ] Web、Worker、Postgres、私有 Bucket 均完成配置。
-- [ ] 生产与预发布没有共用数据资源。
-- [ ] 正式 HTTPS 域名、PUBLIC_BASE_URL 和 OIDC 回调完全一致。
-- [ ] Web 迁移成功，Worker 正常领取任务。
-- [ ] 两账号隔离、私有图片、退出、删除和重部署持久化验收通过。
-- [ ] 真实模型与 Bucket 验收通过；供应商消费限制已设置。
-- [ ] 初始额度、平台预算、维护开关和管理员支持流程确定。
-- [ ] 数据库与图片备份已开启，并做过一次独立环境恢复。
-- [ ] 运营方的用户协议、隐私说明、数据保留与支持联系方式与实际服务一致。
-
-完成这些环境验收后即可开放注册。本次交付的是代码与本地验证结果，未声称已经完成线上部署。
+| 构建提示找不到 `backend` 或 `frontend` | Web 和 Worker 的 Root Directory 都应指向仓库根目录，使用根目录的 Dockerfile。 |
+| `Missing required cloud configuration` | 日志会列出变量名。到报错的服务打开 Variables，检查拼写和引用的服务名，然后部署改动。 |
+| 网站返回 502，或健康检查失败 | 打开 Web 的部署日志。检查迁移是否成功、域名目标端口与 `PORT` 是否同为 8080，以及健康检查路径是否为 `/api/readyz`。 |
+| Auth0 显示 Callback URL mismatch | 将「Web 的 `PUBLIC_BASE_URL` 加 `/auth/callback`」完整复制进 Auth0 的 Allowed Callback URLs 并保存。 |
+| 没有注册入口，或回到登录页 | 检查 Auth0 的邮箱密码连接和注册开关、Client Secret (Basic)、issuer 末尾的斜线，以及 Web 的 `ALLOW_REGISTRATION=true`。 |
+| 有余额但任务一直「排队中」 | 看 Worker 的部署日志，核对启动命令和 `DATABASE_URL` 与第 7 步一致。若任务变为「未完成」，再核对模型 ID、API Key 和模型权限。 |
+| `cloud.admin check` 的 Bucket 检查失败 | 打开 `media → Credentials`，确认桶使用 virtual-hosted 寻址，并核对五个 `S3_` 引用都来自这个桶。 |
+
+</details>
+
+<details>
+<summary>上线后维护、更新和回滚</summary>
+
+- **发布新版本。** 在 Web 将 `GENERATION_ENABLED` 临时改成 `false` 并部署。进入 Web 容器运行 `python -m cloud.admin status`，等排队和运行中的任务清空。备份数据库与图片后，先部署新 Web 完成迁移，再部署相同提交的 Worker，恢复生成开关并试跑任务。
+- **回滚。** 将 Web 和 Worker 都部署到已验证的旧提交。代码回滚后数据库仍在新版本，需要先确认旧代码兼容现有表结构。需要恢复数据时，在独立环境还原 PostgreSQL 和相同对象路径的图片副本，验证通过再切换。
+- **任务显示「待核对」。** 先核对供应商记录。确认需要退还账号点数时，在容器中运行 `python -m cloud.admin resolve --job-id JOB_UUID --refund`。确认保留扣点时，省略 `--refund`。
+- **账号和数据清理。** `python -m cloud.admin users` 可查账号编号和余额。`cleanup` 清理过期会话与限流计数。`gc --older-days 90` 默认只统计孤立图片，审核备份与保留期后可加 `--apply` 删除。处理删号申请时，先核对身份和导出，再运行 `python -m cloud.admin delete-user --user-id USER_UUID --confirm USER_UUID`。如需禁止再次登录，也要在 Auth0 禁用该用户。
+
+完整变量和默认值见[生产变量模板](../.env.production.example)。账号隔离、任务和额度的实现见[云端架构说明](cloud-architecture.md)。
+
+</details>
