@@ -137,7 +137,7 @@ def cast(form,files,story=None):
     if not naming.bindings_for(source) and (male,female)!=(cast['opponent']['name'],cast['self']['name']):
         raise ValueError('Character renaming is not available for this story yet.')
     work=storage.create_production(source['id'],source['title']+' · 我的版本',male,female,
-                                   files.get('opponentPhoto'),files.get('selfPhoto'),source=source)
+                                   files.get('opponentPhoto'),files.get('selfPhoto'),source=source,template_only=hosted())
     with storage.LOCK:
         if naming.bindings_for(source):naming.set_names(work,male,female)
         work.update(experience='episode-recast',episodeId=story_id(source),creditMode='hosted-beta' if hosted() else 'local-demo',

@@ -128,6 +128,55 @@ class HostedTests(unittest.TestCase):
         self.assertFalse((Path(self.temp.name)/'productions').exists())
         self.assertIsNone(OWNER.get())
 
+    def test_new_hosted_cast_pins_template_without_copying_originals_or_script(self):
+        ca=self.login(self.a);cb=self.login(self.b)
+        work=self.cast(self.a,ca)
+        owner=self.request(self.a,'/api/account').get_json()['spaceId']
+        path=Path(self.temp.name)/'visitors'/owner/'productions'/work['id']
+        self.assertEqual(sorted(p.name for p in path.iterdir()),['female.png','male.png','manifest.json'])
+        raw=json.loads((path/'manifest.json').read_text())
+        self.assertEqual(raw['templateId'],self.book['id'])
+        self.assertNotIn('source',raw)
+        self.assertNotIn('originals',raw)
+        self.assertNotIn('templateId',work)
+        self.assertEqual(work['originalUrls'],{})
+        self.assertNotIn('PRIVATE-SCRIPT',json.dumps(work))
+        self.assertEqual(self.request(self.a,f"/api/productions/{work['id']}/files/original-1.png").status_code,404)
+        self.assertEqual(self.request(self.b,f"/api/productions/{work['id']}").status_code,404)
+        self.assertEqual(self.request(self.b,work['characters']['male']['photoUrl']).status_code,404)
+        # Publishing another version must not switch a previously created comic.
+        alternate={**self.book,'id':'sb_'+'b'*24,'pages':[dict(page,title='NEW VERSION') for page in self.book['pages']]}
+        storage.atomic_json(storage.folder('storyboards',alternate['id'])/'storyboard.json',alternate)
+        storage.atomic_json(Path(self.temp.name)/'player-featured.json',{'storyboardId':alternate['id']})
+        saved=self.request(self.a,f"/api/productions/{work['id']}").get_json()
+        self.assertEqual(saved['source']['pages'][0]['title'],'P01')
+        update=self.request(self.a,f"/api/productions/{work['id']}/reading",'PUT',
+                            headers={'X-CSRF-Token':ca},json={'route':['P01']})
+        self.assertEqual(update.status_code,200,update.get_json())
+        raw=json.loads((path/'manifest.json').read_text())
+        self.assertEqual(raw['templateId'],self.book['id'])
+        self.assertNotIn('source',raw)
+
+    def test_legacy_hosted_comic_keeps_its_own_template_and_originals(self):
+        from werkzeug.datastructures import FileStorage
+        ca=self.login(self.a)
+        owner=self.request(self.a,'/api/account').get_json()['spaceId']
+        with visitor(owner):
+            legacy=storage.create_production(self.book['id'],'Old comic','Evan','Maya',
+                       FileStorage(stream=photo('red'),filename='male.png'),FileStorage(stream=photo(),filename='female.png'))
+        old=self.request(self.a,f"/api/productions/{legacy['id']}").get_json()
+        self.assertNotIn('templateId',old)
+        self.assertEqual(len(old['originalUrls']),3)
+        with self.request(self.a,old['originalUrls']['0']) as response:
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.data,photo().read())
+        updated=self.request(self.a,f"/api/productions/{legacy['id']}/reading",'PUT',
+                             headers={'X-CSRF-Token':ca},json={'route':['P01']})
+        self.assertEqual(updated.status_code,200,updated.get_json())
+        persisted=json.loads((Path(self.temp.name)/'visitors'/owner/'productions'/legacy['id']/'manifest.json').read_text())
+        self.assertIn('source',persisted)
+        self.assertNotIn('templateId',persisted)
+
     def test_recovery_key_restores_the_same_workspace_without_another_welcome_grant(self):
         ca=self.login(self.a);cb=self.login(self.b);work=self.cast(self.a,ca)
         first=self.request(self.a,'/api/account').get_json();identity=first['spaceId']
@@ -192,6 +241,13 @@ class HostedTests(unittest.TestCase):
                 json={'pages':[0,1],'provider':'codex','apiKey':'ATTACKER','baseUrl':'http://127.0.0.1','model':'attacker'})
             self.assertEqual(response.status_code,202,response.get_json());result=self.finished(self.a,work['id'])
         self.assertEqual(result['job']['completed'],1);self.assertEqual(result['status'],'failed')
+        directory=Path(self.temp.name)/'visitors'/owner/'productions'/work['id']
+        stored=json.loads((directory/'manifest.json').read_text())
+        self.assertNotIn('source',stored);self.assertNotIn('originals',stored)
+        self.assertEqual(stored['templateId'],self.book['id'])
+        self.assertEqual(len(list(directory.glob('page-*.png'))),1)
+        self.assertEqual(list(directory.glob('original-*.png')),[])
+
         self.assertTrue(all(c['apiKey']=='SERVER-ONLY-KEY' and c['provider']=='openai' and c['baseUrl']=='https://api.openai.com/v1' and c['model']!='attacker' for c in calls))
         self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1200)
         self.assertEqual(self.request(self.b,'/api/account').get_json()['balance'],1500)

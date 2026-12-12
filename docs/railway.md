@@ -34,6 +34,8 @@ uv run python backend/episode_bundle.py export ../.runtime/railway-cheap-ex-epis
 
 素材包只包含所选故事的必要文字分镜、分支和原作漫画图。它不会包含用户照片、用户重绘作品、草稿来源标识、模型密钥或 Studio 工程。**这个 ZIP 是私有素材，通过管理页上传，不进入 GitHub。** 更新故事时重新导出、重新导入；旧作品仍使用自己的快照。
 
+Railway 新建作品只记录该集的固定 `templateId`，生成和阅读时读取同一份共享模板，不再存分镜 JSON 或复制模板原图。作品目录保留用户照片、生成图及阅读等状态。重新导入会为新作品切换模板，不会改动现有作品引用；备份或维护时应保留整个 `/data/storyboards`（包括旧版本）。此前已复制模板的作品仍按原格式读取，不会自动清理。
+
 ## 3. GitHub → Railway
 
 可以上传整个项目源码（遵守 `.gitignore`），也可以使用 `scripts/package_railway.py` 生成仅含 Player 的源码包。后者推荐用于单独建立部署仓库，Studio 不会包含在内。

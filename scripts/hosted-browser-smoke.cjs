@@ -71,6 +71,14 @@ episode_bundle.export_bundle(book,sys.argv[1])`;
   await page.route('**/api/productions/*/generate',async route=>{assert.deepEqual(route.request().postDataJSON().pages,[0]);const response=await a.request.get(route.request().url().replace(/\/generate$/,''));work=await response.json();await route.fulfill({status:202,json:work});});
   await Promise.all([page.waitForResponse(r=>r.url().endsWith('/generate')),page.getByRole('button',{name:'Create My Comic from Scene One',exact:true}).click()]);
   await page.waitForURL(/#work\/pc_/);await page.locator('#generate-missing').waitFor();assert.equal(work.creditMode,'hosted-beta');assert.deepEqual(work.reading.route,['P01']);
+  const ownerSpace=(await (await a.request.get(base+'/api/account')).json()).spaceId;
+  const privateComic=path.join(host,'visitors',ownerSpace,'productions',work.id);
+  const savedComic=JSON.parse(fs.readFileSync(path.join(privateComic,'manifest.json')));
+  assert.match(savedComic.templateId,/^sb_[a-f0-9]{24}$/);
+  assert.ok(!Object.hasOwn(savedComic,'source')&&!Object.hasOwn(savedComic,'originals'));
+  assert.deepEqual(fs.readdirSync(privateComic).sort(),['female.png','male.png','manifest.json']);
+  assert.deepEqual(work.originalUrls,{});assert.ok(!Object.hasOwn(work,'templateId'));
+
   assert.equal(await page.locator('[data-setting]').count(),0);assert.equal(await page.locator('[data-reader-choice]').count(),0);
   const outsider=await b.newPage();await outsider.goto(base+'/#signup');await outsider.locator('#auth-form [name=name]').fill('Other reader');await outsider.locator('#auth-form [name=email]').fill('other@example.test');await outsider.locator('#auth-form [name=password]').fill('other-password-12345');await outsider.getByRole('button',{name:'Create Account',exact:true}).click();await outsider.locator('.empty').waitFor();
   assert.equal((await b.request.get(base+work.characters.female.photoUrl)).status(),404);assert.equal((await b.request.get(base+'/api/productions/'+work.id)).status(),404);

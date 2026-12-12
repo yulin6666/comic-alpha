@@ -52,11 +52,30 @@ def folder(kind, identity):
     return result
 
 
-def load(kind, identity):
+def _load_record(kind, identity):
     path = folder(kind, identity) / ('storyboard.json' if kind == 'storyboards' else 'manifest.json')
     if not path.is_file():
         raise FileNotFoundError('This story or comic could not be found.')
     return json.loads(path.read_text(encoding='utf-8'))
+
+
+def load(kind, identity):
+    record = _load_record(kind, identity)
+    if kind == 'productions' and 'templateId' in record:
+        # Cast pins the immutable storyboard ID, never the mutable catalog slot.
+        record['source'] = _load_record('storyboards', record['templateId'])
+        record['originals'] = {}
+    return record
+
+
+def _production_record(manifest):
+    if 'templateId' not in manifest:
+        return manifest
+    return {key: value for key, value in manifest.items() if key not in {'source', 'originals'}}
+
+
+def save_production(manifest):
+    atomic_json(folder('productions', manifest['id']) / 'manifest.json', _production_record(manifest))
 
 
 def listing(kind):
@@ -117,10 +136,15 @@ def normalize_photo(upload, destination):
         raise ValueError('Upload a valid JPG, PNG or WebP photo.') from None
 
 
-def create_production(book_id, title, male_name, female_name, male, female, *, source=None, scenario=None):
+def create_production(book_id, title, male_name, female_name, male, female, *, source=None, scenario=None, template_only=False):
     book = source if source is not None else load('storyboards', book_id)
     validate_interaction(book.get('interaction'),book['pages'])
     validate_guide(book.get('guide'))
+    if template_only:
+        if scenario is not None or not book_id or book.get('id') != book_id:
+            raise ValueError('An indexed comic needs an existing story template.')
+        if not (folder('storyboards', book_id) / 'storyboard.json').is_file():
+            raise FileNotFoundError('This story template could not be found.')
     for name in (male_name, female_name):
         if not name or len(name) > 100:
             raise ValueError('Enter both character names, up to 100 characters each.')
@@ -136,18 +160,21 @@ def create_production(book_id, title, male_name, female_name, male, female, *, s
         normalize_photo(male, temporary / 'male.png')
         normalize_photo(female, temporary / 'female.png')
         originals = {}
-        for key, filename in book.get('originals', {}).items():
-            source = safe_file('storyboards', book_id, filename)
-            name = f'original-{int(key)+1}.png'
-            shutil.copyfile(source, temporary/name)
-            originals[key] = name
-        manifest = {'schemaVersion':1, 'id':identity, 'title':(title or book['title'])[:200],
+        if not template_only:
+            for key, filename in book.get('originals', {}).items():
+                template_image = safe_file('storyboards', book_id, filename)
+                name = f'original-{int(key)+1}.png'
+                shutil.copyfile(template_image, temporary/name)
+                originals[key] = name
+        manifest = {'schemaVersion':2 if template_only else 1, 'id':identity, 'title':(title or book['title'])[:200],
                     'source':book, 'createdAt':now(), 'updatedAt':now(), 'status':'ready',
                     'characters':{'male':{'name':male_name,'photo':'male.png'}, 'female':{'name':female_name,'photo':'female.png'}},
                     'originals':originals, 'pages':{}, 'job':None}
+        if template_only:
+            manifest['templateId'] = book_id
         if scenario:
             manifest.update(scenario=scenario,creditMode='local-demo',castingMode='self-opponent')
-        atomic_json(temporary/'manifest.json',manifest)
+        atomic_json(temporary/'manifest.json', _production_record(manifest))
         temporary.rename(folder('productions',identity))
         return manifest
     finally:
@@ -162,7 +189,7 @@ def safe_file(kind, identity, filename):
     path = (directory / filename).resolve()
     if path.parent != directory or not path.is_file():
         raise FileNotFoundError('File not found.')
-    manifest = load(kind,identity)
+    manifest = _load_record(kind,identity)
     allowed = set(manifest.get('originals',{}).values())
     if kind == 'productions':
         allowed.update(c['photo'] for c in manifest['characters'].values())
@@ -186,6 +213,7 @@ def public_manifest(manifest):
     identity = result['id']
     result['title']=presentation.title(result['title'])
     result['source']=reader_source(manifest['source'])
+    result.pop('templateId',None)
     result['canRenameCharacters']=naming.available(manifest)
     result.pop('nameBindings',None)
     result.pop('settings',None)

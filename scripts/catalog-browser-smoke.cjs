@@ -81,7 +81,7 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
    await page.getByRole('button',{name:'Create My Comic from Scene One',exact:true}).click();await page.waitForURL(/#work\/pc_/);await page.locator('#generate-missing').waitFor();
    const workId=new URL(page.url()).hash.split('/')[1],found=[];
    for(const visitor of fs.readdirSync(path.join(data,'visitors'))){const manifest=path.join(data,'visitors',visitor,'productions',workId,'manifest.json');if(fs.existsSync(manifest))found.push(JSON.parse(fs.readFileSync(manifest)));}
-   assert.equal(found.length,1);assert.equal(found[0].source.id,pins[item.id]);assert.equal(found[0].episodeId,item.id);assert.deepEqual(found[0].reading.route,[episode.startPageId]);assert.deepEqual(found[0].selectedRoute,[episode.startPageId,episode.choices[1].targetPageId]);assert.equal(found[0].characters.female.name,'Alice');assert.equal(found[0].characters.male.name,'Liam');
+   assert.equal(found.length,1);assert.equal(found[0].templateId,pins[item.id]);assert.ok(!Object.hasOwn(found[0],'source')&&!Object.hasOwn(found[0],'originals'));assert.equal(found[0].episodeId,item.id);assert.deepEqual(found[0].reading.route,[episode.startPageId]);assert.deepEqual(found[0].selectedRoute,[episode.startPageId,episode.choices[1].targetPageId]);assert.equal(found[0].characters.female.name,'Alice');assert.equal(found[0].characters.male.name,'Liam');
    const replay=page.getByRole('link',{name:'Read the Opening Again',exact:true});assert.equal(await replay.getAttribute('href'),item.href);
   }
   // The image viewer keeps the route and scroll position.

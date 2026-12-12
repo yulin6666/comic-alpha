@@ -18,7 +18,7 @@ import limits
 from tenancy import hosted, visitor, visitors
 from hosted_settings import image_settings
 from paths import data_root, generated_image_path
-from storage import LOCK, load, folder, atomic_json, now, listing, safe_file
+from storage import LOCK, load, folder, now, listing, safe_file, save_production
 from provider_errors import provider_error_response
 
 EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix='panelplay-image')
@@ -41,7 +41,7 @@ def validate_settings(value):
 
 def save(manifest):
     manifest['updatedAt'] = now()
-    atomic_json(folder('productions',manifest['id'])/'manifest.json',manifest)
+    save_production(manifest)
 
 
 def _recover_current_visitor():
