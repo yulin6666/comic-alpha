@@ -1,6 +1,7 @@
 import io
 import hashlib
 import json
+import mimetypes
 import os
 from pathlib import Path
 from html import unescape
@@ -76,6 +77,17 @@ class HostedTests(unittest.TestCase):
             if value['status'] not in {'generating','queued'}:return value
             time.sleep(.01)
         self.fail('Job did not finish')
+
+    def test_static_webp_does_not_depend_on_system_mime_database(self):
+        with patch.dict(mimetypes.types_map, {'.webp':'application/octet-stream'}):
+            client = app.create_app().test_client()
+            covers = list((Path(self.app.static_folder)/'assets').glob('*.webp'))
+            self.assertTrue(covers)
+            for cover in covers:
+                with self.subTest(cover=cover.name), self.request(client, '/static/assets/'+cover.name) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.mimetype, 'image/webp')
+                    self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
 
     def test_auth_origin_csrf_host_and_local_mode_guards(self):
         with self.request(self.a,'/') as response:self.assertEqual(response.status_code,200)

@@ -1,5 +1,6 @@
 import io
 import json
+import mimetypes
 import os
 from pathlib import Path
 import shutil
@@ -26,6 +27,8 @@ from hosted_settings import image_settings
 
 
 def create_app():
+    # Slim containers may not ship /etc/mime.types. Keep nosniff enabled.
+    mimetypes.add_type('image/webp', '.webp')
     app=Flask(__name__,static_folder=str(Path(__file__).resolve().parents[1]/'static'),static_url_path='/static')
     google_login.install_logging()
     app.config['MAX_CONTENT_LENGTH']=26*1024*1024
