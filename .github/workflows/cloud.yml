@@ -1,0 +1,50 @@
+name: Public cloud checks
+on:
+  push:
+    branches: [main, "codex/**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: comic_test
+          POSTGRES_PASSWORD: comic_test
+          POSTGRES_DB: comic_test_cloud
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U comic_test -d comic_test_cloud"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://comic_test:comic_test@127.0.0.1:5432/comic_test_cloud
+      CLOUD_TEST_DATABASE_URL: postgresql+psycopg://comic_test:comic_test@127.0.0.1:5432/comic_test_cloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.10.8"
+      - run: uv sync --project backend --frozen --no-dev --group cloud
+      - run: backend/.venv/bin/alembic -c backend/alembic.ini upgrade head
+      - run: backend/.venv/bin/alembic -c backend/alembic.ini check
+      - run: backend/.venv/bin/python -m unittest discover -s backend/tests
+      - run: node --test frontend/tests/*.test.js
+      - run: uvx pip-audit --path backend/.venv/lib/python3.12/site-packages
+      - run: docker build -t comicperfect-cloud .
+      - name: Verify public image excludes private content
+        run: >-
+          docker run --rm --entrypoint python comicperfect-cloud -c
+          "from pathlib import Path; import flask, gunicorn, authlib;
+          assert not Path('/app/ComicBrain/wiki').exists();
+          assert not Path('/app/.env').exists();
+          assert not Path('/app/assets/refer_image').exists();
+          assert Path('/app/ComicBrain/.agents/skills/comic-wiki/scripts/check_wiki.py').is_file()"

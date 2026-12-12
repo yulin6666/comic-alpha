@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f8fa" />
+    <link rel="icon" type="image/png" href="assets/brand/comicperfect-logo.png" />
+    <link rel="apple-touch-icon" href="assets/brand/comicperfect-logo.png" />
+    <title>ComicPerfect · 创作工作台</title>
+    <link rel="stylesheet" href="frontend/css/style.css?v=9f5c7d6b3c" />
+    <link rel="stylesheet" href="frontend/css/studio.css?v=20261124" />
+    <link rel="stylesheet" href="frontend/css/cloud.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#content">跳转到内容</a>
+    <!-- THESIS: A comic studio: navigation left, authored work central, tools right.
+    OWN-WORLD: Cool white canvas, teal actions, compact controls and real comic artwork.
+    STORY: Resume a draft, refine its story and panels, then render and export.
+    FIRST VIEWPORT: 196px navigation, 56px toolbar, a focused working canvas and contextual inspector.
+    FORM: Creator-selected studio composition; surface seed 30115194, user direction overrides deal.
+    FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance -->
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="主导航">
+        <a class="brand" href="#home"
+          ><img class="brand-logo" src="assets/brand/comicperfect-logo.png" alt="" width="42" height="42"
+          />
+          <span>ComicPerfect<small>漫画创作工作室</small></span></a
+        >
+        <nav class="main-nav">
+          <a href="#home" data-nav="home" aria-label="创作工作台"
+            ><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/></svg></span>创作工作台</a
+          >
+          <a href="#series" data-nav="series" aria-label="我的系列"
+            ><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h6l2 2h8v13H4Z"/><path d="M4 10h16"/></svg></span>我的系列</a
+          >
+          <a href="#library" data-nav="library" aria-label="漫画作品"
+            ><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 13h16M12 3v10"/></svg></span>漫画作品</a
+          >
+        </nav>
+        <nav id="sidebar-series" class="sidebar-series" aria-label="最近系列"></nav>
+        <div class="sidebar-bottom">
+          <a class="settings-link" href="#principles" data-nav="principles">创作原则</a>
+          <a class="settings-link" href="#settings"
+            >创作设置</a
+          >
+          <a class="profile workspace-switch" href="#workspace" data-nav="workspace">
+            <span class="avatar" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/></svg></span>
+            <span class="workspace-identity"><strong id="workspace-name">本机创作空间</strong><small>选择或切换空间</small></span>
+          </a>
+        </div>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <div id="breadcrumb">创作工作台</div>
+          <div class="topbar-actions">
+            <button class="button" data-assistant="context" aria-controls="creative-assistant-panel" aria-expanded="false">创作助手</button>
+            <button class="preview-badge" id="design-notes" aria-label="查看使用说明">帮助</button>
+          </div>
+        </header>
+        <main id="content" tabindex="-1"></main>
+
+      </div>
+    </div>
+    <dialog id="notes-dialog" aria-labelledby="notes-title">
+      <div class="dialog-heading">
+        <h2 id="notes-title">从想法到漫画</h2>
+        <button class="quiet-button" id="close-notes" aria-label="关闭使用说明">
+          关闭 ×
+        </button>
+      </div>
+      <p>四步：选参考片段 → 设计并调整剧情 → 确认分镜 → 生成漫画。每一步都可以跳过 AI，直接手改。</p>
+      <div class="note-block">
+        <h3>这一话参考哪段？</h3>
+        <p>系列设定过参考作品后，「设计剧情」里能直接看到系列脉络里的亮点剧情：按顺序用、自己挑，或让 AI 自动选段。想找更多片段或调整顺序，去系列的「参考与脉络」。</p>
+      </div>
+      <div class="note-block">
+        <h3>剧情按起承转合设计</h3>
+        <p>AI 先写四拍和「谁让局面倒转」，再对照创作原则逐条审稿。哪里不满意，写一句话让它重写，或和创作助手来回讨论。</p>
+      </div>
+      <div class="note-block">
+        <h3>草稿、正式剧情与版本</h3>
+        <p>编辑自动存为草稿。点「保存本话到系列」才会成为正式剧情，供下一话续写使用。改剧情不会覆盖已生成的漫画，旧版本都保留。</p>
+      </div>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="/runtime-config.js"></script>
+    <script src="frontend/js/cloud.js"></script>
+    <script src="frontend/js/desktopConsent.js"></script>
+    <script src="frontend/js/config.js"></script>
+    <script src="frontend/js/commandContract.js"></script>
+    <script src="frontend/js/appCommands.js"></script>
+    <script src="frontend/js/api.js"></script>
+    <script src="frontend/js/storyboardImageReconciler.js"></script>
+    <script src="frontend/js/consoleStore.js"></script>
+    <script src="frontend/js/consoleViews.js?v=20261124"></script>
+    <script src="frontend/js/drawingPlayback.js"></script>
+    <script src="frontend/js/creativeAssistant.js"></script>
+    <script src="frontend/js/workspaceUI.js"></script>
+    <script src="frontend/js/app.js?v=20261124"></script>
+  </body>
+</html>
