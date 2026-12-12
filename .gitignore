@@ -1,74 +1,23 @@
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-ENV/
-.venv
-*.egg-info/
-dist/
-build/
-.tools/
-node_modules/
-
-# Environment variables
-.env
-.env.*
-!.env.example
-!.env.production.example
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Logs
+data/
+.runtime/
+**/.venv/
+**/__pycache__/
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.hosted.example
+!**/.env.stripe.example
+**/*.pyc
+**/node_modules/
 *.log
-backend/static/images/*.png
-assets/refer_image/disney/大福.png
+.DS_Store
+!**/.env.openai.example
+!**/.env.google.example
 
-# Assets
-# Commit showcase examples, but ignore temporary/test files
-# assets/demos/     - commit UI screenshots
-# assets/examples/  - commit showcase comics
-# Uncomment below to ignore all generated assets:
-# assets/examples/*.png
-# assets/examples/*.jpg
-
-# Local integration scratch space
-.workspace/
-
-# Local assistant tool state
-.workbuddy/
+!/.env.production.example
 .claude/
 .impeccable/
-
-# Local caches and generated reports
 .pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.coverage
-htmlcov/
-coverage/
 
-# Local showcase and character material is not part of the published code.
-assets/demos/
-assets/examples/
-assets/refer_image/*
-!assets/refer_image/README.md
-docs/app-store/audit-*.md
-
-# The embedded ComicBrain vault has its own privacy-first allowlist in
-# ComicBrain/.gitignore. Never force-add ignored knowledge or production data.
-
-# Private visual review evidence
-.impeccable/review/
-.impeccable/mocks/
+/assets/
+/ComicBrain/

@@ -1,0 +1,272 @@
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+import fcntl
+import subprocess
+from PIL import Image
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+import app, account, episode_bundle, generation, storage
+from paths import image_directory
+from tenancy import OWNER, visitor
+
+
+def photo(color='blue'):
+    data=io.BytesIO();Image.new('RGB',(80,100),color).save(data,format='PNG');data.seek(0);return data
+
+
+class HostedTests(unittest.TestCase):
+    origin='https://panel.example.test'
+
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.env=patch.dict(os.environ,{'PANELPLAY_MODE':'hosted','PANELPLAY_DATA_DIR':self.temp.name,
+            'PANELPLAY_PUBLIC_URL':self.origin,'PANELPLAY_SESSION_SECRET':'s'*40,
+            'PANELPLAY_ACCESS_PASSWORD':'visitor-pass-test','PANELPLAY_ADMIN_PASSWORD':'admin-password-test',
+            'OPENAI_API_KEY':'SERVER-ONLY-KEY','PANELPLAY_WELCOME_CREDITS':'1500',
+            'PANELPLAY_DAILY_PAGE_LIMIT':'30','PANELPLAY_MAX_PENDING_JOBS':'8'},clear=True)
+        self.env.start()
+        self.book={'id':'sb_'+'a'*24,'title':'雨停之前','createdAt':storage.now(),'style':'watercolor','language':'zh',
+            'sourceDraftId':'PRIVATE-DRAFT','pages':[{'title':p,'rows':[{'height':180,'panels':[{'text':'PRIVATE-SCRIPT'}]}]} for p in ['P01','P02-A','P02-B']],
+            'originals':{str(i):f'page-{i+1}.png' for i in range(3)},'routePageCount':2,
+            'interaction':{'version':1,'startPageId':'P01','pageIds':['P01','P02-A','P02-B'],'nodes':{
+            'P01':{'ending':False,'choices':[{'id':'A','text':'选一','targetPageId':'P02-A'},{'id':'B','text':'选二','targetPageId':'P02-B'}]},
+            'P02-A':{'ending':True,'choices':[]},'P02-B':{'ending':True,'choices':[]}}}}
+        root=storage.folder('storyboards',self.book['id']);root.mkdir(parents=True)
+        for name in self.book['originals'].values(): (root/name).write_bytes(photo().read())
+        storage.atomic_json(root/'storyboard.json',self.book)
+        storage.atomic_json(Path(self.temp.name)/'player-featured.json',{'storyboardId':self.book['id']})
+        self.app=app.create_app();self.a=self.app.test_client();self.b=self.app.test_client()
+
+    def tearDown(self):self.env.stop();self.temp.cleanup()
+
+    def request(self,client,path,method='GET',**kwargs):
+        return client.open(path,method=method,base_url=self.origin,**kwargs)
+
+    def login(self,client,admin=False):
+        if not admin:
+            csrf=self.request(client,'/api/config').get_json()['csrfToken']
+            response=self.request(client,'/api/auth/register','POST',json={'email':f'{id(client)}@example.test','name':'You','password':'fixture-password-123'},headers={'X-CSRF-Token':csrf})
+            self.assertEqual(response.status_code,201,response.get_json())
+            return response.get_json()['csrfToken']
+        response=self.request(client,'/admin/login')
+        csrf=re.search(r'name="csrf" value="([^"]+)"',response.text).group(1)
+        response=self.request(client,'/admin/login','POST',data={'csrf':csrf,'password':'admin-password-test'})
+        self.assertEqual(response.status_code,302,response.text)
+        with client.session_transaction(base_url=self.origin) as value:return value['csrf']
+
+    def cast(self,client,csrf):
+        response=self.request(client,'/api/episode/cast','POST',headers={'X-CSRF-Token':csrf},data={
+            'route':json.dumps(['P01','P02-B']),'selfPhoto':(photo(),'self.png'),'opponentPhoto':(photo('red'),'other.png')})
+        self.assertEqual(response.status_code,201,response.get_json());return response.get_json()
+
+    def finished(self,client,identity):
+        for _ in range(200):
+            value=self.request(client,'/api/productions/'+identity).get_json()
+            if value['status'] not in {'generating','queued'}:return value
+            time.sleep(.01)
+        self.fail('Job did not finish')
+
+    def test_auth_origin_csrf_host_and_local_mode_guards(self):
+        with self.request(self.a,'/') as response:self.assertEqual(response.status_code,200)
+        self.assertEqual(self.request(self.a,'/api/productions').status_code,401)
+        self.assertEqual(self.request(self.a,'/api/health').status_code,200)
+        self.assertEqual(self.a.get('/api/health',base_url='https://evil.example').status_code,403)
+        self.assertEqual(self.a.get('/api/health',base_url='https://healthcheck.railway.app').status_code,200)
+        self.assertEqual(self.a.head('/api/health',base_url='https://healthcheck.railway.app').status_code,200)
+        for path in ['/api/config', '/api/productions', '/admin']:
+            self.assertEqual(self.a.get(path,base_url='https://healthcheck.railway.app').status_code,403)
+        csrf=self.login(self.a)
+        self.assertEqual(self.request(self.a,'/api/account','PATCH',json={'name':'new'}).status_code,403)
+        self.assertEqual(self.request(self.a,'/api/account','PATCH',json={'name':'new'},headers={'X-CSRF-Token':csrf,'Origin':'https://evil.example'}).status_code,403)
+        self.assertEqual(self.request(self.a,'/api/account','PATCH',json={'name':'new'},headers={'X-CSRF-Token':csrf}).status_code,200)
+        with patch.dict(os.environ,{'PANELPLAY_MODE':'local'}):
+            local=app.create_app().test_client()
+            self.assertEqual(local.get('/api/health',environ_overrides={'REMOTE_ADDR':'203.0.113.1'}).status_code,403)
+
+    def test_private_files_manifests_downloads_and_wallet_are_isolated(self):
+        ca=self.login(self.a);cb=self.login(self.b);work=self.cast(self.a,ca)
+        self.assertEqual(self.request(self.b,'/api/productions').get_json()['items'],[])
+        paths=['/api/productions/'+work['id'],work['characters']['female']['photoUrl'],
+               '/api/productions/'+work['id']+'/download?scope=all']
+        for path in paths:self.assertEqual(self.request(self.b,path).status_code,404,path)
+        self.assertEqual(self.request(self.b,'/api/productions/'+work['id'],'DELETE',headers={'X-CSRF-Token':cb}).status_code,404)
+        rename='/api/productions/'+work['id']+'/characters'
+        names={'maleName':'Noah','femaleName':'Alice'}
+        self.assertEqual(self.request(self.b,rename,'PATCH',headers={'X-CSRF-Token':cb},json=names).status_code,404)
+        self.assertEqual(self.request(self.a,rename,'PATCH',json=names).status_code,403)
+        changed=self.request(self.a,rename,'PATCH',headers={'X-CSRF-Token':ca},json=names)
+        self.assertEqual(changed.status_code,200,changed.get_json())
+        self.assertEqual(changed.get_json()['characters']['female']['name'],'Alice')
+        with self.request(self.a,work['characters']['female']['photoUrl']) as result:
+            self.assertEqual(result.status_code,200);self.assertEqual(result.headers['Cache-Control'],'no-store')
+        self.assertEqual(self.request(self.a,'/api/account/claim','POST',json={'pack':'premium','requestId':'free'},headers={'X-CSRF-Token':ca}).status_code,400)
+        for path in ['/api/scenarios','/api/revenge','/api/storyboards']:
+            self.assertEqual(self.request(self.a,path).status_code,404)
+        self.assertFalse((Path(self.temp.name)/'productions').exists())
+        self.assertIsNone(OWNER.get())
+
+    def test_recovery_key_restores_the_same_workspace_without_another_welcome_grant(self):
+        ca=self.login(self.a);cb=self.login(self.b);work=self.cast(self.a,ca)
+        first=self.request(self.a,'/api/account').get_json();identity=first['spaceId']
+        result=self.request(self.a,'/api/account/recovery-key','POST',headers={'X-CSRF-Token':ca})
+        self.assertEqual(result.status_code,200,result.get_json());key=result.get_json()['recoveryKey']
+        raw=(Path(self.temp.name)/'visitors'/identity/'player-account.json').read_text()
+        self.assertNotIn(key,raw);self.assertTrue(self.request(self.a,'/api/account').get_json()['hasRecoveryKey'])
+        self.assertEqual(self.request(self.b,'/api/account/restore','POST',json={'recoveryKey':key}).status_code,403)
+        restored=self.request(self.b,'/api/account/restore','POST',headers={'X-CSRF-Token':cb},json={'recoveryKey':key})
+        self.assertEqual(restored.status_code,200,restored.get_json())
+        second=self.request(self.b,'/api/account').get_json()
+        self.assertEqual(second['spaceId'],identity);self.assertEqual(second['balance'],first['balance'])
+        self.assertEqual(len(second['history']),len(first['history']))
+        self.assertEqual(self.request(self.b,'/api/productions').get_json()['items'][0]['id'],work['id'])
+        replacement=self.request(self.a,'/api/account/recovery-key','POST',headers={'X-CSRF-Token':ca}).get_json()['recoveryKey']
+        cb=self.request(self.b,'/api/config').get_json()['csrfToken']
+        self.assertEqual(self.request(self.b,'/api/account/restore','POST',headers={'X-CSRF-Token':cb},json={'recoveryKey':key}).status_code,400)
+        self.assertNotEqual(key,replacement)
+
+    def test_stripe_webhook_without_a_cookie_only_credits_the_order_owner(self):
+        import hashlib,hmac,copy
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        import payments
+        from test_payments import PaymentTests
+        config={'PANELPLAY_STRIPE_MODE':'test','STRIPE_SECRET_KEY':'sk_test_fixture_not_real','STRIPE_WEBHOOK_SECRET':'whsec_fixture_not_real'}
+        api=MagicMock();fixture=SimpleNamespace(sessions={})
+        api.v1.checkout.sessions.create.side_effect=lambda params,options:PaymentTests.create_session(fixture,params,options)
+        api.v1.checkout.sessions.retrieve.side_effect=lambda identity,*args:copy.deepcopy(fixture.sessions[identity])
+        with patch.dict(os.environ,config),patch.object(payments,'client',return_value=api):
+            ca=self.login(self.a);cb=self.login(self.b)
+            purchase={'pack':'starter','requestId':'hosted-checkout-fixture-0001'}
+            self.assertEqual(self.request(self.a,'/api/payments/checkout','POST',headers={'X-CSRF-Token':ca},json=purchase).status_code,200)
+            self.request(self.a,'/api/account/recovery-key','POST',headers={'X-CSRF-Token':ca})
+            response=self.request(self.a,'/api/payments/checkout','POST',headers={'X-CSRF-Token':ca},json=purchase)
+            self.assertEqual(response.status_code,200,response.get_json());identity=response.get_json()['orderId']
+            self.assertEqual(self.request(self.b,'/api/payments/orders/'+identity).status_code,404)
+            self.assertEqual(self.request(self.b,'/api/payments/orders/'+identity+'/sync','POST',headers={'X-CSRF-Token':cb}).status_code,404)
+            session=fixture.sessions['cs_test_'+identity];session.update(status='complete',payment_status='paid')
+            raw=json.dumps({'id':'evt_hosted_fixture','object':'event','type':'checkout.session.completed','livemode':False,'data':{'object':session}}).encode()
+            timestamp=str(int(time.time()));digest=hmac.new(config['STRIPE_WEBHOOK_SECRET'].encode(),timestamp.encode()+b'.'+raw,hashlib.sha256).hexdigest()
+            outsider=self.app.test_client()
+            self.assertEqual(self.request(outsider,'/api/payments/webhook','POST',data=raw,content_type='application/json').status_code,400)
+            for _ in range(2):
+                result=self.request(outsider,'/api/payments/webhook','POST',data=raw,content_type='application/json',headers={'Stripe-Signature':f't={timestamp},v1={digest}'})
+                self.assertEqual(result.status_code,200,result.get_json())
+            self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],4500)
+            self.assertEqual(self.request(self.b,'/api/account').get_json()['balance'],1500)
+            self.assertIsNone(OWNER.get())
+
+    def test_worker_uses_server_credentials_and_keeps_owner_context_and_refunds_failure(self):
+        csrf=self.login(self.a);self.login(self.b);work=self.cast(self.a,csrf)
+        owner=self.request(self.a,'/api/account').get_json()['spaceId']
+        calls=[]
+        def render(manifest,index,settings):
+            self.assertEqual(OWNER.get(),owner);calls.append(dict(settings))
+            if index==1:raise RuntimeError('private upstream detail')
+            directory=image_directory();directory.mkdir(exist_ok=True)
+            (directory/'test.png').write_bytes(photo().read());return '/static/images/test.png'
+        with patch.object(generation,'render_page',side_effect=render):
+            response=self.request(self.a,'/api/productions/'+work['id']+'/generate','POST',headers={'X-CSRF-Token':csrf},
+                json={'pages':[0,1],'provider':'codex','apiKey':'ATTACKER','baseUrl':'http://127.0.0.1','model':'attacker'})
+            self.assertEqual(response.status_code,202,response.get_json());result=self.finished(self.a,work['id'])
+        self.assertEqual(result['job']['completed'],1);self.assertEqual(result['status'],'failed')
+        self.assertTrue(all(c['apiKey']=='SERVER-ONLY-KEY' and c['provider']=='openai' and c['baseUrl']=='https://api.openai.com/v1' and c['model']!='attacker' for c in calls))
+        self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1200)
+        self.assertEqual(self.request(self.b,'/api/account').get_json()['balance'],1500)
+        payload=json.dumps(result)+json.dumps(self.request(self.a,'/api/config').get_json())
+        self.assertNotIn('SERVER-ONLY-KEY',payload);self.assertNotIn('private upstream detail',payload)
+        with self.request(self.a,'/api/productions/'+work['id']+'/download?scope=all') as response:
+            with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+                self.assertEqual(set(archive.namelist()),{'storyboard.json','page-01.png'})
+                self.assertNotIn('PRIVATE-SCRIPT',archive.read('storyboard.json').decode())
+
+    def test_recovery_refunds_each_visitor_and_clears_pending_queue(self):
+        for client in [self.a,self.b]:
+            csrf=self.login(client);work=self.cast(client,csrf)
+            with patch.object(generation.EXECUTOR,'submit'):
+                response=self.request(client,'/api/productions/'+work['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':csrf})
+            self.assertEqual(response.status_code,202,response.get_json())
+            self.assertEqual(self.request(client,'/api/account').get_json()['balance'],1200)
+        generation.recover_jobs()
+        for client in [self.a,self.b]:
+            self.assertEqual(self.request(client,'/api/account').get_json()['balance'],1500)
+            self.assertEqual(self.request(client,'/api/productions').get_json()['items'][0]['status'],'interrupted')
+        self.assertEqual(json.loads((Path(self.temp.name)/'generation-limits.json').read_text())['pending'],[])
+        generation.recover_jobs()
+        self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1500)
+
+    def test_corrupt_reference_is_reported_and_refunded_without_sending_a_paid_request(self):
+        csrf=self.login(self.a);work=self.cast(self.a,csrf)
+        owner=self.request(self.a,'/api/account').get_json()['spaceId']
+        with visitor(owner):
+            (storage.folder('productions',work['id'])/'female.png').write_bytes(b'corrupt fixture')
+        with patch.object(generation.provider,'OpenAI') as client:
+            response=self.request(self.a,'/api/productions/'+work['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':csrf})
+            self.assertEqual(response.status_code,202,response.get_json())
+            failed=self.finished(self.a,work['id'])
+        client.assert_not_called()
+        self.assertEqual(failed['job']['errorCode'],'reference_image_error')
+        self.assertIn('could not be read',failed['job']['error'])
+        self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1500)
+
+    def test_daily_limit_rejection_does_not_take_visitor_credits(self):
+        with patch.dict(os.environ,{'PANELPLAY_DAILY_PAGE_LIMIT':'1'}):
+            ca=self.login(self.a);cb=self.login(self.b)
+            wa=self.cast(self.a,ca);wb=self.cast(self.b,cb)
+            with patch.object(generation.EXECUTOR,'submit'):
+                self.assertEqual(self.request(self.a,'/api/productions/'+wa['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':ca}).status_code,202)
+                result=self.request(self.b,'/api/productions/'+wb['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':cb})
+            self.assertEqual(result.status_code,400,result.get_json())
+            self.assertEqual(self.request(self.b,'/api/account').get_json()['balance'],1500)
+            self.assertEqual(self.request(self.b,'/api/productions/'+wb['id']).get_json()['status'],'ready')
+
+    def test_admin_private_import_and_idempotent_credit_grant(self):
+        ca=self.login(self.a);self.request(self.a,'/api/account')
+        owner=self.request(self.a,'/api/account').get_json()['spaceId']
+        self.assertEqual(self.request(self.a,'/admin').status_code,302)
+        admin=self.app.test_client();csrf=self.login(admin,True)
+        bundle=io.BytesIO();episode_bundle.export_bundle(self.book,bundle);bundle.seek(0)
+        with zipfile.ZipFile(bundle) as archive:
+            self.assertNotIn('PRIVATE-DRAFT',archive.read('storyboard.json').decode())
+        bundle.seek(0)
+        response=self.request(admin,'/admin/import','POST',data={'csrf':csrf,'bundle':(bundle,'episode.zip')})
+        self.assertEqual(response.status_code,302,response.get_json())
+        imported=json.loads((Path(self.temp.name)/'player-featured.json').read_text())['storyboardId']
+        self.assertNotEqual(imported,self.book['id'])
+        self.assertEqual(self.request(self.a,'/api/episode').get_json()['title'],'Before the Rain Stops')
+        for _ in range(2):
+            result=self.request(admin,'/admin/credits','POST',data={'csrf':csrf,'visitor':owner,'amount':'300','requestId':'same'})
+            self.assertEqual(result.status_code,302)
+        self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1800)
+        malicious=io.BytesIO()
+        with zipfile.ZipFile(malicious,'w') as archive:
+            archive.writestr('storyboard.json',json.dumps(self.book));archive.writestr('../outside','bad')
+        malicious.seek(0)
+        with self.assertRaises(ValueError):episode_bundle.import_bundle(malicious)
+        self.assertFalse((Path(self.temp.name).parent/'outside').exists())
+
+    def test_hosted_fails_closed_without_required_configuration(self):
+        for key in ['OPENAI_API_KEY','PANELPLAY_SESSION_SECRET','PANELPLAY_ADMIN_PASSWORD']:
+            with self.subTest(key=key),patch.dict(os.environ,{key:''}):
+                with self.assertRaises(ValueError):app.create_app()
+        with patch.dict(os.environ,{'RAILWAY_ENVIRONMENT_ID':'test'}):
+            with self.assertRaises(ValueError):app.create_app()
+
+    def test_runtime_rejects_a_second_worker_on_the_same_volume(self):
+        with (Path(self.temp.name)/'.player-worker.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            result=subprocess.run([sys.executable,'-c','import wsgi'],cwd=Path(__file__).resolve().parents[1]/'backend',
+                                  env=os.environ.copy(),capture_output=True,text=True,timeout=20)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('already has a Player worker',result.stderr)
+
+
+if __name__=='__main__':unittest.main()

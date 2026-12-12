@@ -1,0 +1,328 @@
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import zipfile
+from urllib.parse import urlsplit
+from flask import Flask, jsonify, request, send_file
+from werkzeug.exceptions import HTTPException
+from hosted_settings import image_settings
+import auth
+import google_login
+import storage
+import generation
+import scenarios
+import reading
+import account
+import featured
+import presentation
+import naming
+import payments
+import recovery
+import stripe
+from tenancy import hosted
+from hosted_settings import image_settings
+
+
+def create_app():
+    app=Flask(__name__,static_folder=str(Path(__file__).resolve().parents[1]/'static'),static_url_path='/static')
+    google_login.install_logging()
+    app.config['MAX_CONTENT_LENGTH']=26*1024*1024
+    app.config['EXPOSE_STORYBOARD_LIBRARY']=False
+    if hosted():
+        import hosting
+        hosting.install(app)
+
+    @app.before_request
+    def local_only():
+        if hosted():
+            return None
+        if request.remote_addr not in {'127.0.0.1','::1'}:
+            return jsonify(error='This mode is available on this computer only.'),403
+        if urlsplit('http://' + request.host).hostname not in {'localhost','127.0.0.1','::1'}:
+            return jsonify(error='Local mode only accepts localhost addresses.'),403
+        origin=request.headers.get('Origin')
+        if origin:
+            parsed=urlsplit(origin)
+            if parsed.scheme not in {'http','https'} or parsed.netloc!=request.host:
+                return jsonify(error='This request origin is not allowed.'),403
+
+    auth.install(app)
+
+    @app.after_request
+    def headers(response):
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.headers['Referrer-Policy']='same-origin'
+        if request.path.startswith('/api/'):
+            response.headers['Cache-Control']='no-store'
+        return response
+
+    @app.errorhandler(Exception)
+    def error_response(error):
+        if isinstance(error,stripe.StripeError):
+            app.logger.error('Stripe request failed: %s code=%s param=%s',
+                             type(error).__name__,getattr(error,'code',None),getattr(error,'param',None))
+            return jsonify(error='Unable to confirm with Stripe. Please retry; keep the same checkout attempt.'),503
+        if isinstance(error,HTTPException):
+            return jsonify(error='Upload too large. Each photo must be 12 MB or smaller.' if error.code==413 else error.description),error.code
+        if isinstance(error,FileNotFoundError):
+            return jsonify(error=presentation.job_error(str(error))),404
+        if isinstance(error,(ValueError,TypeError,KeyError)):
+            return jsonify(error=presentation.job_error(str(error))),400
+        app.logger.error('Request failed: %s',type(error).__name__)
+        return jsonify(error='Something went wrong. Please try again.'),500
+
+    @app.get('/')
+    def home():
+        return app.send_static_file('index.html')
+
+    @app.get('/api/health')
+    def health():
+        return jsonify(status='ok',app='PanelPlay Player')
+
+    @app.get('/api/config')
+    def config():
+        return jsonify(auth.status() | {'hosted':hosted(),'generationReady':bool(image_settings()['apiKey'])} | google_login.public_config())
+
+    @app.post('/api/auth/google/start')
+    def google_start():return jsonify(google_login.start(request.get_json(silent=True)))
+
+    @app.get('/auth/google/callback')
+    def google_callback():return google_login.callback()
+
+    @app.get('/api/auth/me')
+    def auth_me():return jsonify(auth.status())
+
+    @app.post('/api/auth/register')
+    def auth_register():return jsonify(auth.register(request.get_json(silent=True))),201
+
+    @app.post('/api/auth/login')
+    def auth_login():return jsonify(auth.login(request.get_json(silent=True)))
+
+    @app.post('/api/auth/logout')
+    def auth_logout():return jsonify(auth.logout())
+
+    @app.post('/api/auth/password')
+    def auth_password():return jsonify(auth.change_password(request.get_json(silent=True)))
+
+    @app.post('/api/auth/recover')
+    def auth_recover():return jsonify(recovery.recover_account(request.get_json(silent=True)))
+
+    @app.get('/api/storyboards')
+    def storyboards():
+        if not app.config['EXPOSE_STORYBOARD_LIBRARY']:
+            return jsonify(error='Page not found.'),404
+        return jsonify(items=storage.listing('storyboards'))
+
+    @app.get('/api/catalog')
+    def catalog():
+        return jsonify(featured.public_catalog())
+
+    @app.get('/api/episode')
+    def episode():
+        return jsonify(featured.public_episode())
+
+    @app.get('/api/episode/pages/<identity>/image')
+    def episode_image(identity):
+        return send_file(featured.image(identity),conditional=True)
+
+    @app.post('/api/episode/cast')
+    def episode_cast():
+        return jsonify(storage.public_manifest(featured.cast(request.form,request.files))),201
+
+    @app.get('/api/stories/<story_id>')
+    def story_opening(story_id):
+        return jsonify(featured.public_episode(story_id))
+
+    @app.get('/api/stories/<story_id>/cover')
+    def story_cover(story_id):
+        episode=featured.public_episode(story_id)
+        return send_file(featured.image(episode['startPageId'],story_id),conditional=True)
+
+    @app.get('/api/stories/<story_id>/pages/<identity>/image')
+    def story_opening_image(story_id,identity):
+        return send_file(featured.image(identity,story_id),conditional=True)
+
+    @app.post('/api/stories/<story_id>/cast')
+    def story_cast(story_id):
+        return jsonify(storage.public_manifest(featured.cast(request.form,request.files,story_id))),201
+
+    @app.get('/api/scenarios')
+    def scenario_list():
+        return jsonify(items=scenarios.CATALOG)
+
+    @app.get('/api/scenarios/<identity>')
+    def scenario_preview(identity):
+        book=scenarios.build(identity)
+        if identity=='boss':book['originalUrls']={'0':'/static/assets/boss-demo-page.png'}
+        return jsonify(book)
+
+    @app.get('/api/account')
+    def get_account():
+        return jsonify(account.public())
+
+    @app.get('/api/payments/config')
+    def payment_config():return jsonify(payments.catalog())
+
+    @app.post('/api/payments/checkout')
+    def create_checkout():return jsonify(payments.checkout(request.get_json(silent=True)))
+
+    @app.get('/api/payments/orders/<identity>')
+    def payment_order(identity):return jsonify(payments.get_order(identity))
+
+    @app.post('/api/payments/orders/<identity>/sync')
+    def sync_payment_order(identity):return jsonify(payments.sync(identity))
+
+    @app.post('/api/payments/webhook')
+    def stripe_webhook():
+        return jsonify(payments.webhook(request.get_data(cache=False),request.headers.get('Stripe-Signature','')))
+
+    @app.post('/api/account/recovery-key')
+    def recovery_key():return jsonify(recovery.create())
+
+    @app.post('/api/account/restore')
+    def restore_workspace():return jsonify(recovery.restore(request.get_json(silent=True)))
+
+    @app.patch('/api/account')
+    def set_account():
+        return jsonify(account.profile(request.get_json(silent=True) or {}))
+
+    @app.post('/api/account/claim')
+    def claim():
+        return jsonify(account.claim(request.get_json(silent=True) or {}))
+
+    @app.patch('/api/account/preferences')
+    def preferences():
+        return jsonify(account.preferences(request.get_json(silent=True) or {}))
+
+    @app.post('/api/revenge')
+    def revenge():
+        self_name=request.form.get('selfName','').strip()
+        other_name=request.form.get('opponentName','').strip()
+        premise=request.form.get('premise','').strip()
+        if not 1<=len(self_name)<=100 or not 1<=len(other_name)<=100 or len(premise)>500:
+            raise ValueError('Enter both character names. Keep the opening note under 500 characters.')
+        scenario=request.form.get('scenario','')
+        source=scenarios.build(scenario,self_name,other_name,premise)
+        work=storage.create_production('',request.form.get('title','').strip(),self_name,other_name,
+             request.files.get('selfPhoto'),request.files.get('opponentPhoto'),source=source,scenario=scenario)
+        return jsonify(storage.public_manifest(work)),201
+
+    @app.get('/api/storyboards/<identity>')
+    def storyboard(identity):
+        if not app.config['EXPOSE_STORYBOARD_LIBRARY']:
+            return jsonify(error='Page not found.'),404
+        book=storage.load('storyboards',identity)
+        book['originalUrls']={key:storage.file_url('storyboards',identity,value) for key,value in book.get('originals',{}).items()}
+        return jsonify(book)
+
+    @app.get('/api/<kind>/<identity>/files/<filename>')
+    def file(kind,identity,filename):
+        if kind not in {'storyboards','productions'} or (kind=='storyboards' and not app.config['EXPOSE_STORYBOARD_LIBRARY']):
+            return jsonify(error='File not found.'),404
+        return send_file(storage.safe_file(kind,identity,filename),conditional=True)
+
+    @app.get('/api/productions')
+    def productions():
+        return jsonify(items=storage.listing('productions'))
+
+    @app.post('/api/productions')
+    def create():
+        manifest=storage.create_production(request.form.get('storyboardId',''),request.form.get('title','').strip(),
+                     request.form.get('maleName','').strip(),request.form.get('femaleName','').strip(),
+                     request.files.get('malePhoto'),request.files.get('femalePhoto'))
+        return jsonify(storage.public_manifest(manifest)),201
+
+    @app.get('/api/productions/<identity>')
+    def production(identity):
+        with storage.LOCK:
+            return jsonify(storage.public_manifest(storage.load('productions',identity)))
+
+    @app.patch('/api/productions/<identity>/characters')
+    def rename_characters(identity):
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict):raise ValueError('Provide both character names.')
+        with storage.LOCK:
+            manifest=storage.load('productions',identity)
+            if manifest['status'] in {'queued','generating','writing'}:
+                raise ValueError('Wait for generation to finish before changing character names.')
+            if naming.set_names(manifest,body.get('maleName'),body.get('femaleName')):
+                generation.save(manifest)
+            return jsonify(storage.public_manifest(manifest))
+
+    @app.put('/api/productions/<identity>/reading')
+    def reading_position(identity):
+        return jsonify(storage.public_manifest(reading.update(identity,request.get_json(silent=True) or {})))
+
+    @app.post('/api/productions/<identity>/rewrite')
+    def rewrite(identity):
+        return jsonify(storage.public_manifest(scenarios.rewrite(identity))),202
+
+    @app.post('/api/productions/<identity>/generate')
+    def generate(identity):
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict):
+            raise ValueError('Provide valid generation settings.')
+        return jsonify(storage.public_manifest(generation.start(identity,body))),202
+
+    @app.patch('/api/productions/<identity>/pages/<int:index>')
+    def select_version(identity,index):
+        with storage.LOCK:
+            manifest=storage.load('productions',identity)
+            if manifest['status'] in {'queued','generating','writing'}:
+                raise ValueError('Wait for generation to finish before switching versions.')
+            body=request.get_json(silent=True) or {}
+            value=body.get('version')
+            page=manifest['pages'].get(str(index),{})
+            if type(value) is not int or not 0<=value<len(page.get('versions',[])):
+                raise ValueError('Image version not found.')
+            page['current']=value
+            generation.save(manifest)
+        return jsonify(storage.public_manifest(manifest))
+
+    @app.get('/api/productions/<identity>/download')
+    def download(identity):
+        with storage.LOCK:
+            manifest=storage.load('productions',identity)
+            scope=request.args.get('scope','all')
+            if scope not in {'all','route'}:raise ValueError('Choose this path or all drawn branches to export.')
+            indices=reading.validate_route(manifest['source'],manifest.get('reading',{}).get('route',[])) if scope=='route' else sorted(int(i) for i,p in manifest['pages'].items() if p.get('versions'))
+            if scope=='route' and any(not manifest['pages'].get(str(i),{}).get('versions') for i in indices):
+                raise ValueError('Some pages on this path have not been drawn. Generate them before downloading.')
+            if not any(p.get('versions') for p in manifest['pages'].values()):
+                raise ValueError('No comic images have been generated yet.')
+            output=io.BytesIO()
+            with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
+                # Export only selected outputs and the storyboard; uploaded photos stay private.
+                exported=storage.reader_source(manifest['source'])
+                if scope=='route':
+                    exported['pages']=[exported['pages'][i] for i in indices]
+                    exported.pop('interaction',None)
+                    exported['exportedRoute']=manifest['reading']['route']
+                archive.writestr('storyboard.json',json.dumps(exported,ensure_ascii=False,indent=2))
+                for order,index in enumerate(indices):
+                    page=manifest['pages'][str(index)]
+                    version=page['versions'][page['current']]
+                    number=order+1 if scope=='route' else index+1
+                    archive.write(storage.safe_file('productions',identity,version['file']),f'page-{number:02}.png')
+            output.seek(0)
+        suffix='-this-path' if scope=='route' else '-all-drawn-branches'
+        return send_file(output,mimetype='application/zip',as_attachment=True,download_name=presentation.title(manifest['title'])+suffix+'.zip')
+
+    @app.delete('/api/productions/<identity>')
+    def delete(identity):
+        with storage.LOCK:
+            manifest=storage.load('productions',identity)
+            if manifest['status'] in {'queued','generating','writing'}:
+                raise ValueError('Wait for generation to finish before deleting this comic.')
+            shutil.rmtree(storage.folder('productions',identity))
+        return jsonify(ok=True)
+
+    return app
+
+
+app=create_app()
+if __name__=='__main__':
+    generation.recover_jobs()
+    app.run(host='127.0.0.1',port=int(os.getenv('PLAYER_PORT',8101)),threaded=True,debug=False)
