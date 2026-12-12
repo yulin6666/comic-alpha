@@ -70,7 +70,7 @@
 ## 第 5 步　准备 AI 密钥和网站密钥
 
 1. 登录 [OpenAI API Keys](https://platform.openai.com/api-keys)，在用于运营网站的项目里创建一个 Secret Key。确认该项目有 API 余额或已启用计费。
-2. 从该项目有权使用的模型中，记下**一个文字模型 ID** 和**一个图片模型 ID**。文字模型需要支持 Chat Completions，图片模型需要支持 Images API 的生成和编辑。第 6 步填模型的 API 名称。[OpenAI 模型目录](https://developers.openai.com/api/docs/models)
+2. 模型沿用项目当前的默认值，文字模型为 `gpt-6.1-sol`，图片模型为 `gpt-image-2`。第 6 步已填好这两个值。云端通过 `OPENAI_API_KEY` 调用，API 账号需要有对应模型的使用权限。
 3. 在你自己电脑的终端运行下面这行，复制输出的整串字符。它是网站自己的 `SECRET_KEY`，生成一次即可。
 
    ```bash
@@ -79,7 +79,7 @@
 
 ## 第 6 步　在 Railway 填变量，部署 Web
 
-1. 回到 **Railway → Web → Variables → RAW Editor**，粘贴下面整段。把 **8 处尖括号占位符**连同尖括号一起换成自己的值，形如 `${{Postgres.DATABASE_URL}}` 的引用保留原样。这里是 Railway 的变量编辑器，密钥不用写进 GitHub。
+1. 回到 **Railway → Web → Variables → RAW Editor**，粘贴下面整段。把 **6 处尖括号占位符**连同尖括号一起换成自己的值，形如 `${{Postgres.DATABASE_URL}}` 的引用保留原样。这里是 Railway 的变量编辑器，密钥不用写进 GitHub。
 
    ```dotenv
    APP_MODE=cloud
@@ -91,9 +91,9 @@
    SECRET_KEY=<第5步终端生成的随机字符串>
    OPENAI_API_KEY=<第5步的OpenAI密钥>
    AI_TEXT_PROVIDER=openai
-   AI_TEXT_MODEL=<第5步的文字模型ID>
+   AI_TEXT_MODEL=gpt-6.1-sol
    AI_IMAGE_PROVIDER=openai
-   AI_IMAGE_MODEL=<第5步的图片模型ID>
+   AI_IMAGE_MODEL=gpt-image-2
    DATABASE_URL=${{Postgres.DATABASE_URL}}
    S3_BUCKET=${{media.BUCKET}}
    S3_ENDPOINT_URL=${{media.ENDPOINT}}
