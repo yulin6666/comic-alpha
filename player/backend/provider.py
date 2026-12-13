@@ -61,13 +61,15 @@ CODEX_REFERENCE_MAX_SIDE = _env_int("CODEX_REFERENCE_MAX_SIDE", 768)
 
 
 def _load_reference_image_for_openai(
-        img_str: str,
+        img_str: str | bytes,
         index: int,
         max_side: Optional[int] = None
     ) -> Optional[io.BytesIO]:
     """Load any supported reference image into a named PNG byte stream."""
     try:
-        if img_str.startswith('http'):
+        if isinstance(img_str, bytes):
+            img = Image.open(io.BytesIO(img_str))
+        elif img_str.startswith('http'):
             logger.info(f"Downloading OpenAI reference image: {img_str}")
             resp = requests.get(img_str, timeout=60)
             resp.raise_for_status()
@@ -101,7 +103,7 @@ def _load_reference_image_for_openai(
         buffer.name = f"reference_{index}.png"
         return buffer
     except Exception as e:
-        logger.warning(f"Failed to process OpenAI reference image {img_str[:50]}...: {e}")
+        logger.warning("Failed to process OpenAI reference image %s (%s)", index, type(e).__name__)
         return None
 
 
@@ -201,7 +203,7 @@ class ReferenceImageError(ValueError):
 
 
 def _collect_openai_reference_images(
-        reference_img: Optional[str | list],
+        reference_img: Optional[str | bytes | list],
         max_side: Optional[int] = None,
         strict: bool = False
     ) -> list[io.BytesIO]:
@@ -211,18 +213,18 @@ def _collect_openai_reference_images(
             for img in reference_img:
                 if isinstance(img, dict) and 'imageUrl' in img:
                     image_urls.append(img['imageUrl'])
-                elif isinstance(img, str):
+                elif isinstance(img, (str, bytes)):
                     image_urls.append(img)
                 elif strict:
                     raise ReferenceImageError('Invalid reference image. Generation stopped; please upload the character photos again.')
-        elif isinstance(reference_img, str):
+        elif isinstance(reference_img, (str, bytes)):
             image_urls.append(reference_img)
         elif strict:
             raise ReferenceImageError('Invalid reference image. Generation stopped; please upload the character photos again.')
 
     references = []
     for index, img_str in enumerate(image_urls, 1):
-        if strict and not isinstance(img_str,str):
+        if strict and not isinstance(img_str,(str,bytes)):
             raise ReferenceImageError(f'Reference image {index} has an invalid format. Generation stopped.')
         image_file = _load_reference_image_for_openai(img_str, index, max_side=max_side)
         if image_file:

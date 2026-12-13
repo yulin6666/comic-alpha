@@ -136,7 +136,13 @@ def normalize_photo(upload, destination):
         raise ValueError('Upload a valid JPG, PNG or WebP photo.') from None
 
 
-def create_production(book_id, title, male_name, female_name, male, female, *, source=None, scenario=None, template_only=False):
+def photo_bytes(upload):
+    result = io.BytesIO()
+    normalize_photo(upload, result)
+    return result.getvalue()
+
+
+def create_production(book_id, title, male_name, female_name, male, female, *, source=None, scenario=None, template_only=False, persist_photos=True):
     book = source if source is not None else load('storyboards', book_id)
     validate_interaction(book.get('interaction'),book['pages'])
     validate_guide(book.get('guide'))
@@ -157,8 +163,12 @@ def create_production(book_id, title, male_name, female_name, male, female, *, s
     root.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix='.new-', dir=root))
     try:
-        normalize_photo(male, temporary / 'male.png')
-        normalize_photo(female, temporary / 'female.png')
+        characters = {'male':{'name':male_name}, 'female':{'name':female_name}}
+        if persist_photos:
+            for role, upload in (('male', male), ('female', female)):
+                filename = role + '.png'
+                normalize_photo(upload, temporary / filename)
+                characters[role]['photo'] = filename
         originals = {}
         if not template_only:
             for key, filename in book.get('originals', {}).items():
@@ -168,7 +178,7 @@ def create_production(book_id, title, male_name, female_name, male, female, *, s
                 originals[key] = name
         manifest = {'schemaVersion':2 if template_only else 1, 'id':identity, 'title':(title or book['title'])[:200],
                     'source':book, 'createdAt':now(), 'updatedAt':now(), 'status':'ready',
-                    'characters':{'male':{'name':male_name,'photo':'male.png'}, 'female':{'name':female_name,'photo':'female.png'}},
+                    'characters':characters,
                     'originals':originals, 'pages':{}, 'job':None}
         if template_only:
             manifest['templateId'] = book_id
@@ -192,7 +202,8 @@ def safe_file(kind, identity, filename):
     manifest = _load_record(kind,identity)
     allowed = set(manifest.get('originals',{}).values())
     if kind == 'productions':
-        allowed.update(c['photo'] for c in manifest['characters'].values())
+        if not hosted():
+            allowed.update(c['photo'] for c in manifest['characters'].values() if c.get('photo'))
         allowed.update(v['file'] for page in manifest['pages'].values() for v in page['versions'])
     if filename not in allowed:
         raise FileNotFoundError('File not found.')
@@ -219,7 +230,10 @@ def public_manifest(manifest):
     result.pop('settings',None)
     for character in result['characters'].values():
         character['name']=presentation.label(character['name'])
-        character['photoUrl'] = file_url('productions',identity,character['photo'])
+        if not hosted() and character.get('photo'):
+            character['photoUrl'] = file_url('productions',identity,character['photo'])
+        elif hosted():
+            character.pop('photo',None)
     if result.get('job') and result['job'].get('error'):
         result['job']['error']=presentation.job_error(result['job']['error'],result['job'].get('errorCode'))
     if result.get('textJob') and result['textJob'].get('error'):

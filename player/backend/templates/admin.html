@@ -1,6 +1,34 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PanelPlay · Admin</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/hosting.css"></head>
 <body><main class="admin-page"><div class="page-heading"><h1>Stories & beta credits</h1><form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Sign Out</button></form></div>
+{% if privacy_reports %}
+<section class="panel">
+  <h2>Pending privacy reports ({{ privacy_reports|length }})</h2>
+  <p>Unverified submissions. Review the details before taking action.</p>
+  {% for report in privacy_reports %}
+  <details>
+    <summary>{{ report.createdAt }} · <small>{{ report.id }}</small></summary>
+    <p>Contact: <small>{{ report.email }}</small></p>
+    <p><small>{{ report.details }}</small></p>
+    <form method="post" action="/admin/privacy-reports/{{ report.id }}/resolve">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" type="submit">Mark Report Reviewed</button>
+      <span class="hint">Removes this report from the queue. No content or accounts are deleted.</span>
+    </form>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+{% if deletion_requests %}
+<section class="panel">
+  <h2>Pending account deletion requests ({{ deletion_requests|length }})</h2>
+  <p>Manual review required. No accounts have been deleted by these requests. Check active jobs and payments, retain required transaction records and confirm the request is still pending before acting.</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th>Submitted (UTC)</th><th>Workspace ID</th><th>Request ID</th></tr></thead>
+    <tbody>{% for item in deletion_requests %}<tr><td>{{ item.submitted }}</td><td><small>{{ item.workspace }}</small></td><td><small>{{ item.request_id }}</small></td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
 <section class="panel">
   <h2>Import a story</h2>
   {% if imported %}

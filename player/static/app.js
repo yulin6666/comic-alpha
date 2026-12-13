@@ -1,3 +1,4 @@
+import {photoNotice,photoConsent,photoJob} from './photo-privacy.mjs';
 import {BranchReader} from './branch-reader.mjs';
 import {homeView,episodeView,castingView,walletView,profileView,artwork} from './experience.mjs';
 import {authView} from './auth-ui.mjs';
@@ -6,7 +7,7 @@ const $=(selector,root=document)=>root.querySelector(selector);
 const E=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const countLabel=(n,word)=>`${n} ${word}${n===1?'':'s'}`;
 const main=$('#main');
-const state={work:null,page:0,reader:null,route:0,timer:null,photoURLs:[],authenticated:false};
+const state={work:null,page:0,reader:null,route:0,timer:null,photoURLs:[],photoSession:null,authenticated:false};
 const labels={ready:'Cast ready',queued:'Queued',generating:'Drawing',writing:'Preparing your story',completed:'Comic saved',partial:'Your first pages are ready',failed:'Ready to retry',interrupted:'Ready to continue'};
 const busy=work=>['queued','generating','writing'].includes(work?.status);
 let toastTimer;
@@ -14,7 +15,7 @@ function notify(message){$('#toast').textContent=message;$('#toast').classList.a
 async function api(path,options={}){
  if(state.csrfToken)options={...options,headers:{...options.headers,'X-CSRF-Token':state.csrfToken}};
  let response;try{response=await fetch('/api'+path,options);}catch{throw new Error('Unable to connect. Please try again shortly.');}
- if(response.status===401){const error=await response.json();if(error.loginUrl){state.authenticated=false;refreshAccount();requestLogin();}throw new Error(error.error||'Sign in to continue.');}
+ if(response.status===401){const error=await response.json();if(error.loginUrl){state.authenticated=false;state.photoSession=null;refreshAccount();requestLogin();}throw new Error(error.error||'Sign in to continue.');}
  const data=await response.json();if(!response.ok)throw new Error(data.error||'Something went wrong. Please try again.');return data;
 }
 const jsonPost=(path,body,method='POST')=>api(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -28,7 +29,7 @@ function requestLogin(){
  location.hash='#login';
 }
 async function logout(){
- try{await jsonPost('/auth/logout',{});Object.keys(sessionStorage).filter(key=>key.startsWith('panelplay:episode:')).forEach(key=>sessionStorage.removeItem(key));sessionStorage.removeItem('panelplay:after-login');history.replaceState(null,'','/#home');location.reload();}catch(error){notify(error.message);}
+ try{await jsonPost('/auth/logout',{});state.photoSession=null;Object.keys(sessionStorage).filter(key=>key.startsWith('panelplay:episode:')).forEach(key=>sessionStorage.removeItem(key));sessionStorage.removeItem('panelplay:after-login');history.replaceState(null,'','/#home');location.reload();}catch(error){notify(error.message);}
 }
 function routeIndices(){return state.reader.enabled?[...state.reader.history,state.reader.index]:Array.from({length:state.page+1},(_,i)=>i);}
 function routeIds(){return routeIndices().map(i=>state.work.source.interaction?.pageIds[i]??String(i));}
@@ -51,12 +52,18 @@ function characterNamesHTML(work,roles,running){
  if(!work.canRenameCharacters)return '';
  return `<details class="character-names"><summary>Change Character Names</summary><form id="character-names-form">${roles.map((role,i)=>`<label class="field">${work.experience==='episode-recast'?(i?'Your co-star’s name':'Your name in the story'):`Character ${i+1} name`}<input name="${role}Name" value="${E(work.characters[role].name)}" maxlength="100" required ${running?'disabled':''} autocomplete="off"></label>`).join('')}<p class="input-note">New drawings use these names. Redraw saved pages to update the names inside them.</p><p class="error-inline" id="character-names-error" role="alert" hidden></p><button class="btn wide" type="submit" ${running?'disabled':''}>Save Names</button></form></details>`;
 }
+function workPhotosHTML(work,running){
+ if(!state.hosted)return '';
+ if(state.photoSession?.id===work.id)return '<p class="input-note" role="status">Both photos are ready in this tab. They are not saved to your account.</p><button type="button" class="btn text" id="clear-work-photos">Clear photos from this tab</button>';
+ if(running)return '<p class="input-note">Photos are used only for the current drawing job.</p>';
+ return `<form id="work-photos" aria-label="Select photos for drawing"><p class="input-note">Choose both photos again after refreshing or opening this comic on a new device. Your saved drawings are still available.</p><label class="field">Your photo<input type="file" name="selfPhoto" accept="image/png,image/jpeg,image/webp" required></label><label class="field">Co-star photo<input type="file" name="opponentPhoto" accept="image/png,image/jpeg,image/webp" required></label>${photoNotice}${photoConsent}</form>`;
+}
 function workPanel(work){
  const running=busy(work),count=Object.values(work.pages).filter(page=>page.versions?.length).length;
  const missing=plannedIndices().filter(i=>!work.pages[String(i)]?.versions?.length),allMissing=work.source.pages.length-count;
  const roles=work.experience==='episode-recast'?['female','male']:['male','female'];
  const cost=count=>['local-demo','hosted-beta'].includes(work.creditMode)?` · ${count*300} credits`:'';
- return `<section class="panel"><span class="eyebrow">YOUR CAST</span><h2>Your cast is ready. Let’s begin.</h2>${roles.map((role,i)=>`<div class="saved-character"><img src="${E(work.characters[role].photoUrl)}" alt="${i===0?'First character':'Second character'} photo"><div><small>${work.experience==='episode-recast'?(i?'Your co-star':'You · The lead'):`Character ${i+1}`}</small><p>${E(work.characters[role].name)}</p></div></div>`).join('')}${characterNamesHTML(work,roles,running)}${progressPanel(work)}<div class="actions vertical"><button class="btn primary wide" id="generate-missing" ${running?'disabled':''}>${running?'Drawing…':(work.pages[String(state.page)]?.versions?.length?'Redraw This Page':'Draw This Page')+cost(1)}</button>${missing.length>1?`<button class="btn wide" id="generate-route" ${running?'disabled':''}>Draw Chosen Path · ${missing.length} pages${cost(missing.length)}</button>`:''}${allMissing>0?`<button class="btn text wide" id="generate-all" ${running?'disabled':''}>Draw Remaining Story · ${allMissing} pages${cost(allMissing)}</button>`:''}<button class="btn wide" data-export="route" ${count?'':'disabled'}>Download This Path · ZIP</button><button class="btn wide" data-export="all" ${count?'':'disabled'}>Download All Drawn Branches · ZIP</button></div><p class="input-note">This path includes the pages you have read. All branches include every illustrated choice. Downloads never include your original photos.</p><a class="btn text" href="#episode/${E(work.episodeId||'cheap-ex')}">Read the Opening Again</a><button class="btn text danger" id="delete-work" ${running?'disabled':''}>Delete Comic & Photos</button></section>`;
+ return `<section class="panel"><span class="eyebrow">YOUR CAST</span><h2>Your cast is ready. Let’s begin.</h2>${roles.map((role,i)=>`<div class="saved-character">${work.characters[role].photoUrl?`<img src="${E(work.characters[role].photoUrl)}" alt="${i===0?'First character':'Second character'} photo">`:''}<div><small>${work.experience==='episode-recast'?(i?'Your co-star':'You · The lead'):`Character ${i+1}`}</small><p>${E(work.characters[role].name)}</p></div></div>`).join('')}${characterNamesHTML(work,roles,running)}${progressPanel(work)}${workPhotosHTML(work,running)}<div class="actions vertical"><button class="btn primary wide" id="generate-missing" ${running?'disabled':''}>${running?'Drawing…':(work.pages[String(state.page)]?.versions?.length?'Redraw This Page':'Draw This Page')+cost(1)}</button>${missing.length>1?`<button class="btn wide" id="generate-route" ${running?'disabled':''}>Draw Chosen Path · ${missing.length} pages${cost(missing.length)}</button>`:''}${allMissing>0?`<button class="btn text wide" id="generate-all" ${running?'disabled':''}>Draw Remaining Story · ${allMissing} pages${cost(allMissing)}</button>`:''}<button class="btn wide" data-export="route" ${count?'':'disabled'}>Download This Path · ZIP</button><button class="btn wide" data-export="all" ${count?'':'disabled'}>Download All Drawn Branches · ZIP</button></div><p class="input-note">This path includes the pages you have read. All branches include every illustrated choice. Downloads never include your original photos.</p><a class="btn text" href="#episode/${E(work.episodeId||'cheap-ex')}">Read the Opening Again</a><button class="btn text danger" id="delete-work" ${running?'disabled':''}>Delete Comic</button></section>`;
 }
 function paginationHTML(){
  const work=state.work,total=work.source.routePageCount||work.source.pages.length;
@@ -70,7 +77,7 @@ function choicesHTML(){
 }
 function previewHTML(){
  const work=state.work,index=state.page,page=work.pages[String(index)],version=page?.versions?.[page.current];
- return `<div class="preview-toolbar">${paginationHTML()}<span class="pill neutral">My Comics</span></div><div class="canvas" tabindex="-1">${version?`<img class="comic-image" src="${E(version.url)}" alt="Your comic page ${state.reader.enabled?state.reader.history.length+1:index+1} · Click to enlarge" role="button" tabindex="0">`:`<section class="empty"><span class="eyebrow">YOUR NEXT PAGE</span><h2>${busy(work)?'Your next page is taking shape.':'See Yourself in the Story'}</h2><p>${busy(work)?'Drawing takes a little time. Your page will save automatically, ready for you to return.':'Your photos are saved. Select “Draw This Page” to begin.'}</p></section>`}</div>${choicesHTML()}${version?`<div class="preview-foot"><span>${version.nameRevision!==undefined&&version.nameRevision===(work.nameRevision||0)?'This page is saved automatically':(work.nameRevision?'Earlier character names · Redraw this page to update':'This page is saved automatically')}</span><div class="actions"><label class="sr-only" for="version">Image version</label><select class="version-select" id="version" ${busy(work)?'disabled':''}>${page.versions.map((v,i)=>`<option value="${i}" ${i===page.current?'selected':''}>Version ${i+1}</option>`).join('')}</select><a class="btn" href="${E(version.url)}" download="page-${index+1}.png">Download Page</a></div></div>`:''}`;
+ return `<div class="preview-toolbar">${paginationHTML()}<span class="pill neutral">My Comics</span></div><div class="canvas" tabindex="-1">${version?`<img class="comic-image" src="${E(version.url)}" alt="Your comic page ${state.reader.enabled?state.reader.history.length+1:index+1} · Click to enlarge" role="button" tabindex="0">`:`<section class="empty"><span class="eyebrow">YOUR NEXT PAGE</span><h2>${busy(work)?'Your next page is taking shape.':'See Yourself in the Story'}</h2><p>${busy(work)?'Drawing takes a little time. Your page will save automatically, ready for you to return.':'Select “Draw This Page” to begin. Choose your photos again if this tab no longer has them.'}</p></section>`}</div>${choicesHTML()}${version?`<div class="preview-foot"><span>${version.nameRevision!==undefined&&version.nameRevision===(work.nameRevision||0)?'This page is saved automatically':(work.nameRevision?'Earlier character names · Redraw this page to update':'This page is saved automatically')}</span><div class="actions"><label class="sr-only" for="version">Image version</label><select class="version-select" id="version" ${busy(work)?'disabled':''}>${page.versions.map((v,i)=>`<option value="${i}" ${i===page.current?'selected':''}>Version ${i+1}</option>`).join('')}</select><a class="btn" href="${E(version.url)}" download="page-${index+1}.png">Download Page</a></div></div>`:''}`;
 }
 function renderWork(){
  const work=state.work;
@@ -91,12 +98,23 @@ function bindWork(){
  async function generate(pages){
   const id=state.work.id,token=state.route;
   try{
+   let photos=null;
+   if(state.hosted){
+    if(state.photoSession?.id===id)photos=state.photoSession;
+    else{
+     const form=$('#work-photos');if(!form?.reportValidity())return;
+     const inputs=new FormData(form);
+     photos={id,selfPhoto:inputs.get('selfPhoto'),opponentPhoto:inputs.get('opponentPhoto')};
+     if([photos.selfPhoto,photos.opponentPhoto].some(photo=>photo.size>12*1024*1024))throw new Error('Each photo must be 12 MB or smaller.');
+     state.photoSession=photos;
+    }
+   }
    const namesForm=$('#character-names-form');
    if(namesForm){const names=Object.fromEntries(new FormData(namesForm));if(['male','female'].some(role=>names[role+'Name']?.trim()!==state.work.characters[role].name)){
     if(!namesForm.reportValidity())return;
     const updated=await jsonPost(`/productions/${id}/characters`,names,'PATCH');if(token!==state.route)return;state.work=updated;renderWork();
    }}
-   const result=await jsonPost(`/productions/${id}/generate`,{...(pages?{pages}:{})});if(token!==state.route)return;state.work=result;renderWork();schedulePoll();refreshAccount();}catch(error){notify(error.message);}
+   const path=`/productions/${id}/generate`;const result=state.hosted?await api(path,photoJob(pages,photos)):await jsonPost(path,{...(pages?{pages}:{})});if(token!==state.route)return;state.work=result;renderWork();schedulePoll();refreshAccount();}catch(error){notify(error.message);}
  }
  const namesForm=$('#character-names-form');
  if(namesForm)namesForm.onsubmit=async event=>{
@@ -106,6 +124,7 @@ function bindWork(){
   catch(err){if(token===state.route){error.textContent=err.message;error.hidden=false;}}
   finally{button.disabled=false;button.removeAttribute('aria-busy');}
  };
+ $('#clear-work-photos')?.addEventListener('click',()=>{state.photoSession=null;renderWork();});
  $('#generate-missing').onclick=()=>generate([state.page]);
  $('#generate-route')?.addEventListener('click',()=>generate(plannedIndices().filter(i=>!state.work.pages[String(i)]?.versions?.length)));
  $('#generate-all')?.addEventListener('click',()=>generate(null));
@@ -113,7 +132,7 @@ function bindWork(){
   const work=state.work;button.disabled=true;
   try{await persistReading();await state.readingQueue;const response=await fetch(`/api/productions/${work.id}/download?scope=${button.dataset.export}`);if(!response.ok){const data=await response.json();throw new Error(data.error);}const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download=work.title+(button.dataset.export==='route'?'-this-path':'-all-drawn-branches')+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);notify('Your comic ZIP is ready. Download starting.');}catch(error){notify(error.message);}finally{button.disabled=false;}
  });
- $('#delete-work').onclick=async()=>{if(!confirm('Delete this comic, every image version, and both character photos? This cannot be undone.'))return;try{await api(`/productions/${state.work.id}`,{method:'DELETE'});location.hash='#works';notify('Comic and photos deleted.');}catch(error){notify(error.message);}};
+ $('#delete-work').onclick=async()=>{if(!confirm('Delete this comic, every image version, and both character photos? This cannot be undone.'))return;try{await api(`/productions/${state.work.id}`,{method:'DELETE'});if(state.photoSession?.id===state.work.id)state.photoSession=null;location.hash='#works';notify('Comic and photos deleted.');}catch(error){notify(error.message);}};
 }
 function schedulePoll(){
  clearTimeout(state.timer);if(!state.work||!busy(state.work))return;
@@ -148,6 +167,8 @@ async function refreshAccount(accountValue){
  try{const value=accountValue||await api('/account');$('#nav-balance').textContent=value.balance.toLocaleString('en-US');$('#nav-avatar').textContent=value.name.slice(0,1);$('#nav-name').textContent=value.name;$('#nav-email').textContent=state.user?.email||'';$('#nav-credit-link').title=value.balance.toLocaleString('en-US')+' credits';$('#nav-credit-link').setAttribute('aria-label',value.balance.toLocaleString('en-US')+' credits · View balance and history');}catch{}
 }
 setupImageViewer();
+window.addEventListener('pagehide',()=>{state.photoSession=null;state.photoURLs.forEach(URL.revokeObjectURL);state.photoURLs=[];document.querySelectorAll('input[type=file]').forEach(input=>{input.value='';});document.querySelectorAll('.upload img').forEach(photo=>photo.remove());});
+window.addEventListener('pageshow',event=>{if(event.persisted)route();});
 $('#logout').onclick=logout;
 document.addEventListener('click',event=>{if(event.target.closest('[data-logout]'))logout();});
 window.addEventListener('hashchange',()=>{document.querySelector('.account-menu').open=false;route();window.scrollTo(0,0);});

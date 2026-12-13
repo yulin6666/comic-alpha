@@ -70,7 +70,7 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
   await page.getByRole('link',{name:'Create Account',exact:true}).click();await page.locator('[name=name]').fill('Fixture reader');await page.locator('[name=email]').fill('four-stories@example.test');await page.locator('[name=password]').fill('fixture-password-12345');await page.getByRole('button',{name:'Create Account',exact:true}).click();await page.locator('#episode-cast-form').waitFor();assert.equal(new URL(page.url()).hash,'#cast/cheap-ex');
   await page.goto(base+'/#cast/eighteen-days');await page.waitForURL(/#episode\/eighteen-days$/);await page.locator('#story-intro-title').waitFor();
   let generated=0;
-  await page.route('**/api/productions/*/generate',async route=>{assert.deepEqual(route.request().postDataJSON().pages,[0]);generated++;const work=await (await context.request.get(route.request().url().replace(/\/generate$/,''))).json();await route.fulfill({status:202,json:work});});
+  await page.route('**/api/productions/*/generate',async route=>{const upload=route.request().postDataBuffer().toString('latin1');assert.match(upload,/name="pages"\r\n\r\n\[0\]/);assert.match(upload,/name="selfPhoto"; filename=/);assert.match(upload,/name="opponentPhoto"; filename=/);generated++;const work=await (await context.request.get(route.request().url().replace(/\/generate$/,''))).json();await route.fulfill({status:202,json:work});});
   for(const item of catalog){
    await page.goto(base+'/'+item.href);await page.locator('[data-episode-choice="1"]').click();await page.locator('#episode-cast-form').waitFor();
    assert.equal(new URL(page.url()).hash,'#cast/'+item.id);await page.reload();await page.locator('#episode-cast-form').waitFor();
@@ -78,6 +78,7 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
    const photo=path.join(data,'storyboards',pins[item.id],'page-1.png');await page.locator('[name=selfPhoto]').setInputFiles(photo);await page.locator('[name=opponentPhoto]').setInputFiles(photo);await page.locator('.has-photo').first().waitFor();
    for(const width of [375,390,430,768,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'cast overflow '+item.id+' '+width);if(width===390||width===1440)await page.screenshot({path:path.join(out,`cast-${item.id}-${width}.png`)});}
    await page.locator('[name=selfName]').fill('Alice');await page.locator('[name=opponentName]').fill('Liam');
+   await page.locator('#episode-cast-form [name=photoConsent]').check();
    await page.getByRole('button',{name:'Create My Comic from Scene One',exact:true}).click();await page.waitForURL(/#work\/pc_/);await page.locator('#generate-missing').waitFor();
    const workId=new URL(page.url()).hash.split('/')[1],found=[];
    for(const visitor of fs.readdirSync(path.join(data,'visitors'))){const manifest=path.join(data,'visitors',visitor,'productions',workId,'manifest.json');if(fs.existsSync(manifest))found.push(JSON.parse(fs.readFileSync(manifest)));}

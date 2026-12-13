@@ -68,8 +68,13 @@ class HostedTests(unittest.TestCase):
 
     def cast(self,client,csrf):
         response=self.request(client,'/api/episode/cast','POST',headers={'X-CSRF-Token':csrf},data={
-            'route':json.dumps(['P01','P02-B']),'selfPhoto':(photo(),'self.png'),'opponentPhoto':(photo('red'),'other.png')})
+            'route':json.dumps(['P01','P02-B']),'photoConsent':'v1'})
         self.assertEqual(response.status_code,201,response.get_json());return response.get_json()
+
+    def draw(self, client, csrf, identity, pages, **extra):
+        return self.request(client, f'/api/productions/{identity}/generate', 'POST',
+            headers={'X-CSRF-Token':csrf},data={'pages':json.dumps(pages),'photoConsent':'v1',
+            'selfPhoto':(photo(),'self.png'),'opponentPhoto':(photo('red'),'other.png'),**extra})
 
     def finished(self,client,identity):
         for _ in range(200):
@@ -109,7 +114,7 @@ class HostedTests(unittest.TestCase):
     def test_private_files_manifests_downloads_and_wallet_are_isolated(self):
         ca=self.login(self.a);cb=self.login(self.b);work=self.cast(self.a,ca)
         self.assertEqual(self.request(self.b,'/api/productions').get_json()['items'],[])
-        paths=['/api/productions/'+work['id'],work['characters']['female']['photoUrl'],
+        paths=['/api/productions/'+work['id'],f"/api/productions/{work['id']}/files/female.png",
                '/api/productions/'+work['id']+'/download?scope=all']
         for path in paths:self.assertEqual(self.request(self.b,path).status_code,404,path)
         self.assertEqual(self.request(self.b,'/api/productions/'+work['id'],'DELETE',headers={'X-CSRF-Token':cb}).status_code,404)
@@ -120,8 +125,8 @@ class HostedTests(unittest.TestCase):
         changed=self.request(self.a,rename,'PATCH',headers={'X-CSRF-Token':ca},json=names)
         self.assertEqual(changed.status_code,200,changed.get_json())
         self.assertEqual(changed.get_json()['characters']['female']['name'],'Alice')
-        with self.request(self.a,work['characters']['female']['photoUrl']) as result:
-            self.assertEqual(result.status_code,200);self.assertEqual(result.headers['Cache-Control'],'no-store')
+        with self.request(self.a,f"/api/productions/{work['id']}/files/female.png") as result:
+            self.assertEqual(result.status_code,404);self.assertEqual(result.headers['Cache-Control'],'no-store')
         self.assertEqual(self.request(self.a,'/api/account/claim','POST',json={'pack':'premium','requestId':'free'},headers={'X-CSRF-Token':ca}).status_code,400)
         for path in ['/api/scenarios','/api/revenge','/api/storyboards']:
             self.assertEqual(self.request(self.a,path).status_code,404)
@@ -133,7 +138,7 @@ class HostedTests(unittest.TestCase):
         work=self.cast(self.a,ca)
         owner=self.request(self.a,'/api/account').get_json()['spaceId']
         path=Path(self.temp.name)/'visitors'/owner/'productions'/work['id']
-        self.assertEqual(sorted(p.name for p in path.iterdir()),['female.png','male.png','manifest.json'])
+        self.assertEqual(sorted(p.name for p in path.iterdir()),['manifest.json'])
         raw=json.loads((path/'manifest.json').read_text())
         self.assertEqual(raw['templateId'],self.book['id'])
         self.assertNotIn('source',raw)
@@ -143,7 +148,7 @@ class HostedTests(unittest.TestCase):
         self.assertNotIn('PRIVATE-SCRIPT',json.dumps(work))
         self.assertEqual(self.request(self.a,f"/api/productions/{work['id']}/files/original-1.png").status_code,404)
         self.assertEqual(self.request(self.b,f"/api/productions/{work['id']}").status_code,404)
-        self.assertEqual(self.request(self.b,work['characters']['male']['photoUrl']).status_code,404)
+        self.assertEqual(self.request(self.b,f"/api/productions/{work['id']}/files/male.png").status_code,404)
         # Publishing another version must not switch a previously created comic.
         alternate={**self.book,'id':'sb_'+'b'*24,'pages':[dict(page,title='NEW VERSION') for page in self.book['pages']]}
         storage.atomic_json(storage.folder('storyboards',alternate['id'])/'storyboard.json',alternate)
@@ -237,8 +242,7 @@ class HostedTests(unittest.TestCase):
             directory=image_directory();directory.mkdir(exist_ok=True)
             (directory/'test.png').write_bytes(photo().read());return '/static/images/test.png'
         with patch.object(generation,'render_page',side_effect=render):
-            response=self.request(self.a,'/api/productions/'+work['id']+'/generate','POST',headers={'X-CSRF-Token':csrf},
-                json={'pages':[0,1],'provider':'codex','apiKey':'ATTACKER','baseUrl':'http://127.0.0.1','model':'attacker'})
+            response=self.draw(self.a,csrf,work['id'],[0,1],provider='codex',apiKey='ATTACKER',baseUrl='http://127.0.0.1',model='attacker')
             self.assertEqual(response.status_code,202,response.get_json());result=self.finished(self.a,work['id'])
         self.assertEqual(result['job']['completed'],1);self.assertEqual(result['status'],'failed')
         directory=Path(self.temp.name)/'visitors'/owner/'productions'/work['id']
@@ -247,6 +251,9 @@ class HostedTests(unittest.TestCase):
         self.assertEqual(stored['templateId'],self.book['id'])
         self.assertEqual(len(list(directory.glob('page-*.png'))),1)
         self.assertEqual(list(directory.glob('original-*.png')),[])
+        self.assertEqual(sorted(p.name for p in directory.iterdir()),['manifest.json',next(directory.glob('page-*.png')).name])
+        self.assertNotIn('_character_photos',json.dumps(stored))
+        self.assertEqual(stored['job']['photoConsentVersion'],'v1')
 
         self.assertTrue(all(c['apiKey']=='SERVER-ONLY-KEY' and c['provider']=='openai' and c['baseUrl']=='https://api.openai.com/v1' and c['model']!='attacker' for c in calls))
         self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1200)
@@ -262,7 +269,7 @@ class HostedTests(unittest.TestCase):
         for client in [self.a,self.b]:
             csrf=self.login(client);work=self.cast(client,csrf)
             with patch.object(generation.EXECUTOR,'submit'):
-                response=self.request(client,'/api/productions/'+work['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':csrf})
+                response=self.draw(client,csrf,work['id'],[0])
             self.assertEqual(response.status_code,202,response.get_json())
             self.assertEqual(self.request(client,'/api/account').get_json()['balance'],1200)
         generation.recover_jobs()
@@ -273,27 +280,72 @@ class HostedTests(unittest.TestCase):
         generation.recover_jobs()
         self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1500)
 
-    def test_corrupt_reference_is_reported_and_refunded_without_sending_a_paid_request(self):
+    def test_wrong_or_missing_photo_consent_and_bad_photo_stop_before_generation(self):
+        csrf=self.login(self.a);work=self.cast(self.a,csrf)
+        self.assertEqual(self.request(self.a,'/api/episode/cast','POST',
+            headers={'X-CSRF-Token':csrf},data={'route':'["P01","P02-B"]'}).status_code,400)
+        with patch.object(generation.provider,'OpenAI') as client, patch.object(generation.EXECUTOR,'submit') as start:
+            response=self.draw(self.a,csrf,work['id'],[0],photoConsent='')
+            self.assertEqual(response.status_code,400)
+            response=self.draw(self.a,csrf,work['id'],[0],selfPhoto=(io.BytesIO(b'bad bytes'),'broken.png'))
+            self.assertEqual(response.status_code,400,response.get_json())
+            client.assert_not_called()
+            start.assert_not_called()
+        self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1500)
+
+    def test_hosted_generation_upload_stream_is_memory_only_and_cleared_after_work(self):
+        csrf=self.login(self.a);work=self.cast(self.a,csrf)
+        data=io.BytesIO();Image.frombytes('RGB',(540,540),os.urandom(540*540*3)).save(data,format='PNG');data.seek(0)
+        self.assertGreater(len(data.getvalue()),512*1024)
+        seen=[]
+        def render(manifest,index,settings):
+            photo_files=settings['_character_photos']
+            self.assertEqual(len(photo_files),2)
+            self.assertTrue(all(isinstance(raw,bytes) and raw.startswith(b'\x89PNG') for raw in photo_files))
+            seen.append(settings)
+            raise RuntimeError('fixture provider failure')
+        original=storage.normalize_photo
+        def check_stream(upload,destination):
+            self.assertIsInstance(upload.stream, io.BytesIO)
+            return original(upload,destination)
+        with patch.object(storage,'normalize_photo',side_effect=check_stream),patch.object(generation,'render_page',side_effect=render):
+            result=self.draw(self.a,csrf,work['id'],[0],selfPhoto=(data,'memory-only.png'))
+            self.assertEqual(result.status_code,202,result.get_json())
+            self.assertEqual(self.finished(self.a,work['id'])['status'],'failed')
+        for _ in range(40):
+            if seen and '_character_photos' not in seen[0]:break
+            time.sleep(.01)
+        self.assertTrue(seen)
+        self.assertNotIn('_character_photos',seen[0])
+
+    def test_openai_receives_in_memory_portraits_and_layout_but_no_persistent_originals(self):
+        import base64
+        from types import SimpleNamespace
         csrf=self.login(self.a);work=self.cast(self.a,csrf)
         owner=self.request(self.a,'/api/account').get_json()['spaceId']
+        with patch.object(generation.provider,'OpenAI') as sdk:
+            result=base64.b64encode(photo('green').read()).decode()
+            sdk.return_value.images.edit.return_value=SimpleNamespace(data=[SimpleNamespace(b64_json=result)])
+            self.assertEqual(self.draw(self.a,csrf,work['id'],[0]).status_code,202)
+            finished=self.finished(self.a,work['id'])
+            self.assertEqual(finished['job']['status'],'completed',finished['job'])
+            references=sdk.return_value.images.edit.call_args.kwargs['image']
+            self.assertEqual(len(references),3)
+            self.assertTrue(all(isinstance(ref,io.BytesIO) for ref in references))
+            self.assertEqual(Image.open(references[0]).getpixel((0,0)),(255,0,0))
+            self.assertEqual(Image.open(references[1]).getpixel((0,0)),(0,0,255))
         with visitor(owner):
-            (storage.folder('productions',work['id'])/'female.png').write_bytes(b'corrupt fixture')
-        with patch.object(generation.provider,'OpenAI') as client:
-            response=self.request(self.a,'/api/productions/'+work['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':csrf})
-            self.assertEqual(response.status_code,202,response.get_json())
-            failed=self.finished(self.a,work['id'])
-        client.assert_not_called()
-        self.assertEqual(failed['job']['errorCode'],'reference_image_error')
-        self.assertIn('could not be read',failed['job']['error'])
-        self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1500)
+            directory=storage.folder('productions',work['id'])
+            self.assertEqual(len(list(directory.glob('*.png'))),1)
+            self.assertEqual(len(list(directory.glob('.*.png'))),0)
 
     def test_daily_limit_rejection_does_not_take_visitor_credits(self):
         with patch.dict(os.environ,{'PANELPLAY_DAILY_PAGE_LIMIT':'1'}):
             ca=self.login(self.a);cb=self.login(self.b)
             wa=self.cast(self.a,ca);wb=self.cast(self.b,cb)
             with patch.object(generation.EXECUTOR,'submit'):
-                self.assertEqual(self.request(self.a,'/api/productions/'+wa['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':ca}).status_code,202)
-                result=self.request(self.b,'/api/productions/'+wb['id']+'/generate','POST',json={'pages':[0]},headers={'X-CSRF-Token':cb})
+                self.assertEqual(self.draw(self.a,ca,wa['id'],[0]).status_code,202)
+                result=self.draw(self.b,cb,wb['id'],[0])
             self.assertEqual(result.status_code,400,result.get_json())
             self.assertEqual(self.request(self.b,'/api/account').get_json()['balance'],1500)
             self.assertEqual(self.request(self.b,'/api/productions/'+wb['id']).get_json()['status'],'ready')

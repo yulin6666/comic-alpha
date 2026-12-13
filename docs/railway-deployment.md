@@ -18,7 +18,7 @@
 
 ## 第 3 步　给网站挂载存储卷
 
-在项目画布添加 Volume，关联网站服务，挂载目录填 `/data`。账号数据库、照片、作品和积分账本都保存到这里。当前版本使用一个 Gunicorn worker 和一个服务实例。[Railway 存储卷说明](https://docs.railway.com/volumes)
+在项目画布添加 Volume，关联网站服务，挂载目录填 `/data`。账号数据库、生成后的漫画、积分账本与旧版可能留存的照片都在这里；新版上传原照仅在生成任务中临时处理。当前版本使用一个 Gunicorn worker 和一个服务实例。[Railway 存储卷说明](https://docs.railway.com/volumes)
 
 ## 第 4 步　填写网站变量
 

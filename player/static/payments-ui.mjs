@@ -53,6 +53,12 @@ export async function walletView({main,api,state,token,notify,refreshAccount}){
 
 export function setupRecoveryPanel(panel,{api,account}){
  panel.innerHTML=`<h2>Your Comic Workspace</h2><p>Keep your comics and credits with you. A recovery key restores this workspace in another browser.</p><p class="hint">Sign in with your email and password on another browser, or save a recovery key as a backup.</p><button class="btn" id="create-recovery-key">${account.hasRecoveryKey?'Replace Recovery Key':'Save Recovery Key'}</button><p class="input-note">Keep the key private. Creating a new key replaces the previous one.</p><div id="recovery-key-result" hidden><label class="field">Your recovery key<textarea id="recovery-key-value" readonly rows="4" spellcheck="false"></textarea></label><p class="input-note">The key has also been downloaded. Store it somewhere safe.</p></div><form id="restore-workspace-form"><label class="field">Restore an existing workspace<input name="recoveryKey" type="password" autocomplete="off" placeholder="Paste your recovery key" required></label><button class="btn" type="submit">Restore My Workspace</button></form><p class="error-inline" id="recovery-error" role="alert" hidden></p>`;
+ if(account.deletionRequest){
+  const section=document.createElement('section');
+  section.className='panel';section.id='account-deletion';
+  panel.after(section);
+  deletionPanel(section,api,account.deletionRequest);
+ }
  const error=$('#recovery-error');
  $('#create-recovery-key').onclick=async event=>{
   const button=event.currentTarget;button.disabled=true;error.hidden=true;
@@ -67,5 +73,40 @@ export function setupRecoveryPanel(panel,{api,account}){
   event.preventDefault();const button=event.currentTarget.querySelector('button');button.disabled=true;error.hidden=true;
   try{const result=await api('/account/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recoveryKey:event.currentTarget.elements.recoveryKey.value.trim()})});history.replaceState(null,'',result.needsAccount?'/#signup':'/#profile');location.reload();}
   catch(err){error.textContent=err.message;error.hidden=false;button.disabled=false;}
+ };
+}
+
+function deletionPanel(section,api,{pending,requiresPassword},message=''){
+ const word=pending?'CANCEL':'DELETE';
+ section.innerHTML=`<h2>Account deletion</h2>
+  <div role="status" tabindex="-1">${message?`<p>${E(message)}</p>`:''}
+   ${pending?`<p><strong>Pending review</strong> · ${E(new Date(pending.requestedAt*1000).toLocaleString())}</p>
+    <p class="input-note">Request ID: <small>${E(pending.id)}</small></p>
+    <p>Your account is still active. You can withdraw this request while it is pending.</p>`:
+    '<p>Request permanent deletion of your account, saved comics and photos. An administrator will review your request. Your account stays active until deletion.</p>'}
+  </div>
+  <p class="input-note">Deletion does not issue a refund. Required payment and refund records may be retained.</p>
+  <details><summary>${pending?'Withdraw deletion request':'Request account deletion'}</summary>
+   <form id="deletion-request-form">
+    ${requiresPassword?'<label class="field">PanelPlay password<input name="deletionPassword" type="password" required autocomplete="current-password" maxlength="256"></label>':
+     '<p>Sign in with Google within 10 minutes before confirming. If needed, sign out and sign back in first.</p>'}
+    <label class="field">Type ${word} to confirm<input name="confirmation" required autocomplete="off" autocapitalize="characters" spellcheck="false" pattern="${word}"></label>
+    <p role="alert" class="error-inline" hidden></p>
+    <button type="submit" class="btn">${pending?'Confirm Withdrawal':'Submit Deletion Request'}</button>
+   </form>
+  </details>`;
+ if(message)section.querySelector('[role=status]').focus();
+ section.querySelector('form').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,button=form.querySelector('button'),error=form.querySelector('[role=alert]');
+  if(button.disabled||!form.reportValidity())return;
+  const body={confirmation:form.elements.confirmation.value};
+  if(pending)body.requestId=pending.id;
+  if(requiresPassword){body.password=form.elements.deletionPassword.value;form.elements.deletionPassword.value='';}
+  button.disabled=true;error.hidden=true;
+  try{
+   const result=await api('/account/deletion-request',{method:pending?'DELETE':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   deletionPanel(section,api,result,pending?'Deletion request withdrawn.':'Deletion request submitted for review.');
+  }catch(err){error.textContent=err.message;error.hidden=false;button.disabled=false;}
  };
 }

@@ -122,6 +122,9 @@ def image(identity,story=None):
 
 
 def cast(form,files,story=None):
+    if hosted():
+        if form.get('photoConsent')!='v1':raise ValueError('Confirm your age and permission to use both photos.')
+        if files:raise ValueError('Photos can only be sent when drawing. Refresh the page and try again.')
     source=book(story)
     try:route=json.loads(form.get('route','null'))
     except (ValueError,TypeError):raise ValueError('Choose your first move in the opening, then upload your character photos.') from None
@@ -137,7 +140,7 @@ def cast(form,files,story=None):
     if not naming.bindings_for(source) and (male,female)!=(cast['opponent']['name'],cast['self']['name']):
         raise ValueError('Character renaming is not available for this story yet.')
     work=storage.create_production(source['id'],source['title']+' · 我的版本',male,female,
-                                   files.get('opponentPhoto'),files.get('selfPhoto'),source=source,template_only=hosted())
+                                   files.get('opponentPhoto'),files.get('selfPhoto'),source=source,template_only=hosted(),persist_photos=not hosted())
     with storage.LOCK:
         if naming.bindings_for(source):naming.set_names(work,male,female)
         work.update(experience='episode-recast',episodeId=story_id(source),creditMode='hosted-beta' if hosted() else 'local-demo',

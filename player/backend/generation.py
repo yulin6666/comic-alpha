@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from urllib.parse import urlsplit
 import json
+import io
 import os
 from pathlib import Path
 import re
@@ -18,7 +19,7 @@ import limits
 from tenancy import hosted, visitor, visitors
 from hosted_settings import image_settings
 from paths import data_root, generated_image_path
-from storage import LOCK, load, folder, now, listing, safe_file, save_production
+from storage import LOCK, load, folder, now, listing, safe_file, save_production, photo_bytes
 from provider_errors import provider_error_response
 
 EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix='panelplay-image')
@@ -140,11 +141,18 @@ def reference_predecessor(manifest,index):
 
 def render_page(manifest,index,settings):
     directory=folder('productions',manifest['id'])
-    grid=directory/f'.grid-{uuid.uuid4().hex}.png'
+    grid=None
     try:
-        references=[str(safe_file('productions',manifest['id'],manifest['characters'][role]['photo'])) for role in ('male','female')]
-        sketch(manifest['source']['pages'][index],settings['size']).save(grid)
-        references.append(str(grid))
+        if hosted():
+            references=list(settings['_character_photos'])
+            layout=io.BytesIO()
+            sketch(manifest['source']['pages'][index],settings['size']).save(layout,format='PNG')
+            references.append(layout.getvalue())
+        else:
+            grid=directory/f'.grid-{uuid.uuid4().hex}.png'
+            references=[str(safe_file('productions',manifest['id'],manifest['characters'][role]['photo'])) for role in ('male','female')]
+            sketch(manifest['source']['pages'][index],settings['size']).save(grid)
+            references.append(str(grid))
         photo_priority=settings['provider']=='openai'
         original=None if photo_priority else manifest.get('originals',{}).get(str(index))
         if original:
@@ -175,10 +183,10 @@ def render_page(manifest,index,settings):
             return provider.generate_openai_image_core(prompt,references,api_key=settings['apiKey'],base_url=settings['baseUrl'],model=settings['model'],size=settings['size'],quality=settings['quality'],max_retries=1)
         return provider.generate_social_media_image_core(prompt,reference_img=references,google_api_key=settings['googleKey'],model=settings['model'],size=settings['size'],max_retries=1)
     finally:
-        grid.unlink(missing_ok=True)
+        if grid is not None:grid.unlink(missing_ok=True)
 
 
-def start(identity, body):
+def start(identity, body, photo_files=None):
     settings=validate_settings(body)
     with LOCK:
         manifest=load('productions',identity)
@@ -190,8 +198,13 @@ def start(identity, body):
             indices=[i for i in range(count) if not manifest['pages'].get(str(i),{}).get('versions')]
         if not isinstance(indices,list) or not indices or len(set(indices))!=len(indices) or any(type(i) is not int or not 0<=i<count for i in indices):
             raise ValueError('Choose the pages to generate.')
+        if hosted():
+            if not photo_files or set(photo_files) != {'selfPhoto','opponentPhoto'} or any(len(photo_files.getlist(name)) != 1 for name in photo_files):
+                raise ValueError('Select two photos in this tab before drawing.')
+            settings['_character_photos'] = tuple(photo_bytes(photo_files[role]) for role in ('opponentPhoto','selfPhoto'))
         indices=sorted(indices)
         job={'id':uuid.uuid4().hex,'status':'queued','pages':indices,'completed':0,'total':len(indices),'error':None,'startedAt':now()}
+        if hosted():job.update(photoConsentVersion='v1',photoConsentAt=now())
         charged=manifest.get('creditMode') in {'local-demo','hosted-beta'}
         if charged:account.reserve(job['id'],identity,len(indices),manifest['title'])
         manifest['job']=job
@@ -257,9 +270,9 @@ def run(identity,job_id,settings):
         message=failure[0]['error'] if failure else 'This page could not be generated. Completed pages are saved. Please try again later.'
         code=failure[0].get('code') if failure else 'generation_failed'
         if code in {'provider_auth','provider_configuration'}:
-            message='The image service is not ready. Contact the site owner. Photos and completed pages are saved; unfinished pages are refunded.'
+            message='The image service is not ready. Contact the site owner. Completed pages are saved; unfinished pages are refunded.'
         elif code not in {'provider_timeout','provider_quota','reference_image_error'}:
-            message='This page could not be drawn. Try again later. Photos and completed pages are saved; unfinished pages are refunded.'
+            message='This page could not be drawn. Try again later. Completed pages are saved; unfinished pages are refunded.'
         with LOCK:
             manifest=load('productions',identity)
             manifest['status']='failed'
@@ -270,4 +283,5 @@ def run(identity,job_id,settings):
             if manifest.get('creditMode') in {'local-demo','hosted-beta'}:account.settle(job_id,manifest['job']['completed'])
             logging.getLogger(__name__).warning('Generation failed job=%s code=%s type=%s elapsed=%.2fs',job_id,code,type(error).__name__,elapsed)
     finally:
+        settings.pop('_character_photos',None)
         if hosted():limits.finish(job_id)

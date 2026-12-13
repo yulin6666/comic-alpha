@@ -1,3 +1,4 @@
+import {photoNotice,photoConsent,photoJob} from './photo-privacy.mjs';
 import {googleButton,beginGoogle} from './auth-ui.mjs';
 import {setupRecoveryPanel} from './payments-ui.mjs';
 export {walletView} from './payments-ui.mjs';
@@ -48,7 +49,7 @@ export async function castingView({main,api,state,token,notify,storyId}){
  if(!route){location.replace(episodeHash(episode));return;}
  state.pendingChoice={storyId:episode.id,route};
  const selected=episode.choices.find(choice=>choice.targetPageId===route[1]);
- main.innerHTML=`<div class="cast-page"><a class="back" href="${E(episodeHash(episode))}">Back to the Opening</a><section class="episode-casting" id="episode-casting"><span class="eyebrow">${E(episode.title)}</span><h1>This time, you take the lead.</h1><p>Choose your character names and upload a photo of you and your co-star. We will draw your edition from scene one, keep your first choice, and let you decide what comes next.</p>${selected?`<div class="selected-choice" role="status"><span>Your first move</span><strong>${E(selected.text)}</strong></div>`:''}<form id="episode-cast-form"><div class="casting-pair">${upload('self','You · The lead',episode.characters.self.name)}${upload('opponent','Your co-star',episode.characters.opponent.name)}</div><p class="input-note">Use clear solo portraits with unobstructed faces. Photos are sent to OpenAI when you generate a page.</p><p class="error-inline" id="episode-cast-error" role="alert" hidden></p><button class="btn primary large wide" type="submit">Create My Comic from Scene One</button><p class="input-note">Start with scene one · 300 credits · Automatically saved</p></form></section></div>`;
+ main.innerHTML=`<div class="cast-page"><a class="back" href="${E(episodeHash(episode))}">Back to the Opening</a><section class="episode-casting" id="episode-casting"><span class="eyebrow">${E(episode.title)}</span><h1>This time, you take the lead.</h1><p>Choose your character names and upload a photo of you and your co-star. We will draw your edition from scene one, keep your first choice, and let you decide what comes next.</p>${selected?`<div class="selected-choice" role="status"><span>Your first move</span><strong>${E(selected.text)}</strong></div>`:''}<form id="episode-cast-form"><div class="casting-pair">${upload('self','You · The lead',episode.characters.self.name)}${upload('opponent','Your co-star',episode.characters.opponent.name)}</div><p class="input-note">Use clear solo portraits with unobstructed faces.</p>${state.hosted?photoNotice+photoConsent:'<p class="input-note">Photos are sent to OpenAI when you generate a page.</p>'}<p class="error-inline" id="episode-cast-error" role="alert" hidden></p><button class="btn primary large wide" type="submit">Create My Comic from Scene One</button><p class="input-note">Start with scene one · 300 credits · Automatically saved</p></form></section></div>`;
  const form=$('#episode-cast-form');
  form.querySelectorAll('input[type=file]').forEach(input=>{
   const slot=input.closest('.cast-upload'),label=input.closest('.upload'),error=slot.querySelector('.photo-error'),actions=slot.querySelector('.photo-actions');
@@ -69,8 +70,18 @@ export async function castingView({main,api,state,token,notify,storyId}){
  });
  form.onsubmit=async event=>{
   event.preventDefault();const button=form.querySelector('[type=submit]'),error=$('#episode-cast-error');button.disabled=true;button.setAttribute('aria-busy','true');form.setAttribute('aria-busy','true');button.textContent='Saving your cast…';error.hidden=true;let created;
-  try{const body=new FormData(form);body.set('route',JSON.stringify(route));created=await api(episodeAPI(episode.id)+'/cast',{method:'POST',body});button.textContent='Drawing your first scene…';const graph=created.source.interaction,first=graph?graph.pageIds.indexOf(graph.startPageId):0;await api(`/productions/${created.id}/generate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages:[first]})});if(token===state.route)location.hash='#work/'+created.id;}
-  catch(err){if(created){if(token===state.route){location.hash='#work/'+created.id;notify('Your photos are saved. '+err.message);}}else{error.textContent=err.message;error.hidden=false;button.disabled=false;button.removeAttribute('aria-busy');form.removeAttribute('aria-busy');button.textContent='Try Creating My Comic Again';}}
+  try{
+   const body=new FormData(form);body.set('route',JSON.stringify(route));
+   const photos={selfPhoto:body.get('selfPhoto'),opponentPhoto:body.get('opponentPhoto')};
+   if(state.hosted){body.delete('selfPhoto');body.delete('opponentPhoto');}
+   created=await api(episodeAPI(episode.id)+'/cast',{method:'POST',body});if(token!==state.route)return;
+   if(state.hosted)state.photoSession={id:created.id,...photos};
+   button.textContent='Drawing your first scene…';
+   const graph=created.source.interaction,first=graph?graph.pageIds.indexOf(graph.startPageId):0;
+   await api(`/productions/${created.id}/generate`,state.hosted?photoJob([first],photos):{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages:[first]})});
+   if(token===state.route)location.hash='#work/'+created.id;
+  }catch(err){if(created){if(token===state.route){location.hash='#work/'+created.id;notify('Your comic is saved. '+err.message);}}else{error.textContent=err.message;error.hidden=false;button.disabled=false;button.removeAttribute('aria-busy');form.removeAttribute('aria-busy');button.textContent='Try Creating My Comic Again';}}
+
  };
 }
 export async function profileView({main,api,state,token,notify,refreshAccount}){

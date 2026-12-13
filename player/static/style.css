@@ -124,3 +124,12 @@ main{width:min(1200px,calc(100% - 48px));margin:0 auto;padding:32px 0 56px;min-h
 
 /* Catalog opens directly on the story shelves; no intermediate category cards. */
 .direct-series{scroll-margin-top:12px}.direct-series>.mood-stories:first-of-type{margin-top:28px}
+
+.photo-consent{display:flex;align-items:flex-start;gap:10px;margin:12px 0 16px;cursor:pointer}
+.photo-consent input[type=checkbox]{width:18px;min-width:18px;height:18px;min-height:18px;margin:2px 0 0;padding:0;accent-color:var(--gold)}
+#work-photos{margin:14px 0 18px}
+#work-photos input[type=file]{max-width:100%;font:inherit}
+.privacy-page{max-width:760px;margin-inline:auto}
+.privacy-page h2{font-size:1.35rem;margin:28px 0 10px}
+.privacy-page form{margin-top:20px}
+.privacy-page a:not(.btn),.input-note a{color:var(--gold);text-decoration:underline}

@@ -33,6 +33,9 @@ def database():
           workspace TEXT NOT NULL UNIQUE,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS login_sessions (
           token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS deletion_requests (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          request_id TEXT NOT NULL UNIQUE,requested_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS auth_attempts (identity TEXT NOT NULL,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS oauth_identities (
           provider TEXT NOT NULL,subject TEXT NOT NULL,user_id TEXT NOT NULL REFERENCES users(id),email TEXT NOT NULL,
@@ -97,6 +100,9 @@ def establish(user):
         db.execute('INSERT INTO login_sessions VALUES (?,?,?)',
                    (hashlib.sha256(token.encode()).hexdigest(),user['id'],int(time.time())+LIFETIME))
     session.clear();session.update(auth_sid=token,csrf=secrets.token_urlsafe(32));session.permanent=True
+    # Restoring a workspace by recovery key is not a fresh Google sign-in.
+    if request.endpoint == 'google_callback':
+        session['google_verified_at'] = int(time.time())
     g.user=user
 
 
@@ -183,6 +189,62 @@ def set_password(user,value):
         db.execute('DELETE FROM login_sessions WHERE user_id=?',(user['id'],))
 
 
+def deletion_status():
+    """One review request per authenticated account, never per client-supplied workspace."""
+    user = current_user()
+    if not user or not hosted():
+        return None
+    with database() as db:
+        row = db.execute('SELECT request_id, requested_at FROM deletion_requests WHERE user_id=?',
+                         (user['id'],)).fetchone()
+    return {'requiresPassword': bool(user['password_hash']),
+            'pending': {'id':row['request_id'], 'requestedAt':row['requested_at']} if row else None}
+
+
+def change_deletion_request(body, *, withdraw=False):
+    user = current_user()
+    if not user:
+        abort(401)
+    if not hosted():
+        abort(404)
+    if not isinstance(body, dict) or body.get('confirmation') != ('CANCEL' if withdraw else 'DELETE'):
+        raise ValueError('Type the confirmation word exactly as shown.')
+    allow_attempt()
+    if user['password_hash']:
+        secret = body.get('password')
+        if not isinstance(secret, str) or len(secret) > 256 or not check_password_hash(user['password_hash'], secret):
+            raise ValueError('Current password is incorrect.')
+    elif not 0 <= time.time() - session.get('google_verified_at', 0) < 600:
+        abort(403, description='Sign out and sign back in with Google, then try again within 10 minutes.')
+
+    # Verify that a concurrent sign-out/password change has not revoked this session.
+    # Never touch the workspace, recovery key, jobs, Stripe orders or credit ledger here.
+    with database() as db:
+        db.execute('BEGIN IMMEDIATE')
+        sid = hashlib.sha256(session['auth_sid'].encode()).hexdigest()
+        if not db.execute('SELECT 1 FROM login_sessions WHERE token_hash=? AND user_id=? AND expires>?',
+                          (sid, user['id'], int(time.time()))).fetchone():
+            abort(401, description='Sign in again before continuing.')
+        if withdraw:
+            identifier = body.get('requestId')
+            if not isinstance(identifier, str) or not db.execute(
+                    'DELETE FROM deletion_requests WHERE user_id=? AND request_id=?',
+                    (user['id'], identifier)).rowcount:
+                abort(409, description='The request has changed. Refresh your profile.')
+        else:
+            db.execute('INSERT INTO deletion_requests (user_id,request_id,requested_at) VALUES (?,?,?) '
+                       'ON CONFLICT(user_id) DO NOTHING', (user['id'], uuid.uuid4().hex, int(time.time())))
+    return deletion_status()
+
+
+def pending_deletions():
+    with database() as db:
+        return db.execute("""SELECT users.workspace, deletion_requests.request_id,
+                            datetime(deletion_requests.requested_at, 'unixepoch') AS submitted
+                            FROM deletion_requests JOIN users ON users.id = deletion_requests.user_id
+                            ORDER BY deletion_requests.requested_at""").fetchall()
+
+
 def install(app):
     if hosted():secret=os.environ['PANELPLAY_SESSION_SECRET']
     else:
@@ -209,7 +271,7 @@ def install(app):
         if user:g.owner_token=OWNER.set(user['workspace'])
         public_read=(path in {'/','/access','/login','/register','/api/config','/api/auth/me','/api/catalog','/api/episode','/api/payments/config','/auth/google/callback'}
                      or path.startswith(('/api/episode/pages/','/api/stories/'))) and request.method in {'GET','HEAD'}
-        public_auth=path in {'/api/auth/register','/api/auth/login','/api/auth/recover','/api/auth/google/start'} and request.method=='POST'
+        public_auth=path in {'/api/auth/register','/api/auth/login','/api/auth/recover','/api/auth/google/start','/api/privacy/report'} and request.method=='POST'
         if not public_read and not public_auth and not user:
             return jsonify(error='Sign in to continue.',loginUrl='/#login'),401
         if request.method not in {'GET','HEAD','OPTIONS'}:check_csrf()

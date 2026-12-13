@@ -125,7 +125,9 @@ def install(app):
             with visitor(identity):
                 value=account.public()
                 rows.append({'id':identity,'name':value['name'],'balance':value['balance'],'works':len(storage.listing('productions'))})
+        import auth
         import featured
+        import privacy_reports
         pins = featured.selections()
         published, missing = [], []
         for slug, story in STORIES.items():
@@ -134,6 +136,7 @@ def install(app):
             else:
                 missing.append(story['title'])
         return render_template('admin.html', csrf=csrf_token(), rows=rows, published=published,
+                               deletion_requests=auth.pending_deletions(), privacy_reports=privacy_reports.pending(),
                                missing=missing, total=len(STORIES), imported=session.pop('admin_import', None),
                                request_id=uuid.uuid4().hex)
 
@@ -150,6 +153,12 @@ def install(app):
             'listed': any(story['title'] == result['title'] for story in STORIES.values()),
         }
         return redirect('/admin')
+
+    @app.post('/admin/privacy-reports/<identity>/resolve')
+    def resolve_privacy_report(identity):
+        import privacy_reports
+        privacy_reports.resolve(identity)
+        return redirect('/admin', code=303)
 
     @app.post('/admin/credits')
     def admin_credits():

@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import zipfile
 from urllib.parse import urlsplit
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, Request, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from hosted_settings import image_settings
 import auth
@@ -26,10 +26,31 @@ from tenancy import hosted
 from hosted_settings import image_settings
 
 
+class PhotoRequest(Request):
+    def _private_photo_upload(self):
+        return hosted() and self.method=='POST' and self.path.startswith('/api/') and self.path.endswith(('/cast','/generate'))
+
+    @property
+    def max_content_length(self):
+        if hosted() and self.path=='/api/privacy/report':return 8192
+        return 26*1024*1024 if self._private_photo_upload() else super().max_content_length
+
+    @property
+    def max_form_parts(self):
+        return 12 if self._private_photo_upload() else super().max_form_parts
+
+    def _get_file_stream(self, total_content_length, content_type, filename=None, content_length=None):
+        if self._private_photo_upload():
+            # Werkzeug otherwise spills larger multipart uploads to disk.
+            return io.BytesIO()
+        return super()._get_file_stream(total_content_length, content_type, filename, content_length)
+
+
 def create_app():
     # Slim containers may not ship /etc/mime.types. Keep nosniff enabled.
     mimetypes.add_type('image/webp', '.webp')
     app=Flask(__name__,static_folder=str(Path(__file__).resolve().parents[1]/'static'),static_url_path='/static')
+    app.request_class = PhotoRequest
     google_login.install_logging()
     app.config['MAX_CONTENT_LENGTH']=26*1024*1024
     app.config['EXPOSE_STORYBOARD_LIBRARY']=False
@@ -83,6 +104,12 @@ def create_app():
     @app.get('/')
     def home():
         return app.send_static_file('index.html')
+
+    @app.post('/api/privacy/report')
+    def privacy_report():
+        if not hosted():return jsonify(error='Reports are available on the hosted site.'),404
+        import privacy_reports
+        return jsonify(privacy_reports.submit(request.get_json(silent=True))),201
 
     @app.get('/api/health')
     def health():
@@ -167,7 +194,12 @@ def create_app():
 
     @app.get('/api/account')
     def get_account():
-        return jsonify(account.public())
+        return jsonify(account.public() | {'deletionRequest': auth.deletion_status()})
+
+    @app.route('/api/account/deletion-request', methods=['POST', 'DELETE'])
+    def account_deletion_request():
+        withdraw = request.method == 'DELETE'
+        return jsonify(auth.change_deletion_request(request.get_json(silent=True), withdraw=withdraw)), 200 if withdraw else 202
 
     @app.get('/api/payments/config')
     def payment_config():return jsonify(payments.catalog())
@@ -268,6 +300,12 @@ def create_app():
 
     @app.post('/api/productions/<identity>/generate')
     def generate(identity):
+        if hosted():
+            if request.mimetype!='multipart/form-data' or request.form.get('photoConsent')!='v1':
+                raise ValueError('Confirm your age and permission, then select both photos again.')
+            try:body={'pages':json.loads(request.form.get('pages','null'))}
+            except (ValueError,TypeError):raise ValueError('Choose valid pages to generate.') from None
+            return jsonify(storage.public_manifest(generation.start(identity,body,request.files))),202
         body=request.get_json(silent=True)
         if not isinstance(body,dict):
             raise ValueError('Provide valid generation settings.')

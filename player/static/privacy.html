@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy &amp; reporting | PanelPlay</title><link rel="stylesheet" href="/static/style.css">
+<script src="/static/privacy.mjs" type="module"></script></head>
+<body>
+<main>
+<a class="back" href="/#home">Back to PanelPlay</a>
+<article class="panel privacy-page">
+<h1>Privacy &amp; reporting</h1>
+<h2>Permission to use photos</h2>
+<p>PanelPlay is for adults 18 and older. Only upload photos of adults who have agreed to this use. Do not use someone’s likeness to impersonate, harass or exploit them. Do not upload or share material you do not have permission to use.</p>
+<h2>Photos and comic pages</h2>
+<p>We use the photos you select to draw your comic. In the current upload flow, PanelPlay holds new photos temporarily in server memory while your drawing job is queued and processed. We do not store these uploads in your account, on our persistent volume, or in backups. This tab can reuse the photos while it is open. If you refresh, close the tab or switch devices, choose the photos again to draw more pages. You can clear the selection in your comic.</p>
+<p>New drawings are saved privately in <a href="/#works">My Comics</a>. They can still show your likeness even after the upload is cleared. Download them before deleting a comic if you want to keep a copy. Deleting a comic removes its saved pages and any original photos stored under the older upload flow from the active workspace. Existing backups, if any, expire separately.</p>
+<h2>OpenAI</h2>
+<p>To produce your illustration, we send OpenAI your selected photos, the drawing instructions and, when needed, a previously generated page for continuity. Under <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">OpenAI’s API data policy</a>, API data is not used for model training by default; abuse-monitoring logs may retain data for up to 30 days, subject to exceptions. Deleting a comic from PanelPlay does not erase data held by OpenAI.</p>
+<h2>Account and purchases</h2>
+<p>We keep the account details, security records, saved comics, reading progress and credits needed to operate your workspace. Stripe/Link handles card payments; we retain order and credit records for delivery, refunds, disputes and applicable recordkeeping. To request deletion of your account, sign in and go to <a href="/#profile">Account</a>. The request is reviewed; it does not immediately delete the account. Transaction and other records may be retained when necessary.</p>
+<h2>Report unauthorized likeness or content use</h2>
+<p>Use this form even if you do not have an account. Include a link or the title, and describe the issue. Do not attach photos or enter passwords, ID numbers, or payment details. Your report and contact email go to PanelPlay’s private admin inbox for review.</p>
+<form id="privacy-report-form">
+<label class="field">Contact email<input required name="email" type="email" autocomplete="email" maxlength="254"></label>
+<label class="field">What happened?<textarea name="details" required minlength="10" maxlength="1500" rows="5"></textarea></label>
+<button class="btn primary" type="submit">Send Report</button><p id="privacy-report-status" role="status" aria-live="polite"></p>
+</form>
+</article>
+</main>
+</body>
+</html>
