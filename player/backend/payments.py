@@ -52,7 +52,7 @@ def settings():
 def catalog():
     config=settings()
     return {'enabled':config['ready'],'mode':config['mode'],'requiresRecovery':False,
-            'pagePrice':300,'welcomeCredits':1500,
+            'pagePrice':account.PRICE,'welcomeCredits':account.welcome_credits(),
             'message':('Secure checkout is ready.' if config['ready'] else 'Checkout is being configured. Please check back soon.'),
             'packs':[{'id':key,**value,'currency':'usd'} for key,value in PACKS.items()]}
 

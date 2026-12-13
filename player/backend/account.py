@@ -3,7 +3,7 @@ import json
 import uuid
 import os
 from tenancy import private_root, hosted, OWNER
-from hosted_settings import integer
+from hosted_settings import welcome_credits as hosted_welcome_credits
 import presentation
 from storage import LOCK, atomic_json, now
 
@@ -14,10 +14,14 @@ PACKS={'starter':3000,'popular':7500,'premium':15000}
 def path(): return private_root()/'player-account.json'
 
 
+def welcome_credits():
+    return hosted_welcome_credits() if hosted() else 1500
+
+
 def get():
     with LOCK:
         if not path().exists():
-            initial=integer('PANELPLAY_WELCOME_CREDITS',1500) if hosted() else 1500
+            initial=welcome_credits()
             atomic_json(path(),{'name':'You','balance':initial,'history':[{'id':'welcome','amount':initial,'label':'Welcome to your story','createdAt':now()}],'reservations':{},'claims':[]})
         return json.loads(path().read_text(encoding='utf-8'))
 

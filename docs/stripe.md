@@ -10,7 +10,7 @@
 | 7,500 | $9.99 | 25 |
 | 15,000 | $19.99 | 50 |
 
-新账户默认赠送 1,500 积分，可绘制 5 页。每张漫画页 300 积分，重绘也扣 300；失败未完成页退回。已有账户余额不因更新代码而重置或补发欢迎积分。
+Railway 新账户默认赠送 600 积分，可绘制 2 页；本机预览仍赠送 1,500 积分。每张漫画页 300 积分，重绘也扣 300；失败未完成页退回。已有账户余额不因更新代码而重置或补发欢迎积分。
 
 价格和积分量保存在 `player/backend/payments.py`，服务端使用 `price_data` 创建一次性 Checkout，无须手动创建 Product / Price ID。本地测试使用银行卡 Checkout。正式环境使用 Stripe Managed Payments（Link 为销售方，由 Stripe 计算适用间接税并提供当地货币和方式）；三档基准价以美元计并含适用税。不含订阅或优惠券。
 
@@ -52,7 +52,7 @@ PANELPLAY_STRIPE_MODE=test
 STRIPE_SECRET_KEY=sk_test_自己的测试密钥
 STRIPE_WEBHOOK_SECRET=whsec_云端Webhook密钥
 PANELPLAY_PUBLIC_URL=https://你的域名
-PANELPLAY_WELCOME_CREDITS=1500
+PANELPLAY_WELCOME_CREDITS=600
 ```
 
 在同一个 Stripe 测试环境的 **Workbench → Webhooks / Event destinations** 添加 Snapshot 事件目标：

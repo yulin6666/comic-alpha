@@ -19,6 +19,10 @@ def integer(name, default, minimum=0, maximum=1000000):
     return value
 
 
+def welcome_credits():
+    return integer('PANELPLAY_WELCOME_CREDITS', 600)
+
+
 def public_url():
     return (os.getenv('PANELPLAY_PUBLIC_URL') or
             ('https://' + os.environ['RAILWAY_PUBLIC_DOMAIN'] if os.getenv('RAILWAY_PUBLIC_DOMAIN') else '')).rstrip('/')
@@ -51,7 +55,7 @@ def validate():
         raise ValueError('Invalid PANELPLAY_IMAGE_MODEL')
     if settings['size'] not in {'1024x1536', '1024x1024', '1536x1024'} or settings['quality'] not in {'low', 'medium', 'high'}:
         raise ValueError('Invalid hosted image size or quality')
-    integer('PANELPLAY_WELCOME_CREDITS', 1500)
+    welcome_credits()
     integer('PANELPLAY_DAILY_PAGE_LIMIT', 30, 1, 10000)
     integer('PANELPLAY_MAX_PENDING_JOBS', 8, 1, 100)
     mount = os.getenv('RAILWAY_VOLUME_MOUNT_PATH')

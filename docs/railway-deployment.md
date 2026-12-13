@@ -36,7 +36,7 @@ PANELPLAY_IMAGE_MODEL=gpt-image-2
 PANELPLAY_IMAGE_SIZE=1024x1536
 PANELPLAY_IMAGE_QUALITY=medium
 OPENAI_IMAGE_TIMEOUT=600
-PANELPLAY_WELCOME_CREDITS=1500
+PANELPLAY_WELCOME_CREDITS=600
 PANELPLAY_DAILY_PAGE_LIMIT=30
 PANELPLAY_MAX_PENDING_JOBS=8
 PANELPLAY_STRIPE_MODE=disabled
@@ -81,7 +81,7 @@ uv run python backend/episode_bundle.py export ../.runtime/cheap-ex.zip --story 
 
 ## 第 8 步　检查照片生成与账户隔离
 
-1. 用账号 A 选择故事，阅读开场、选择分支，再上传两张照片。默认赠送 1,500 积分，每页使用 300 积分。真实生成会使用 OpenAI API 额度。
+1. 用账号 A 选择故事，阅读开场、选择分支，再上传两张照片。默认赠送 600 积分，每页使用 300 积分。真实生成会使用 OpenAI API 额度。
 2. 用另一浏览器注册账号 B，确认作品列表和余额独立，B 访问 A 的照片或作品地址应返回 404。
 3. 生成完后重启服务，确认 A 再次登录仍能看到原有作品和余额。
 4. 在 Railway 为 `/data` 存储卷开启备份。需要暂停赠送时，将 `PANELPLAY_WELCOME_CREDITS` 设为 `0`，之后在 `/admin` 给指定空间发放积分。

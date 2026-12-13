@@ -37,7 +37,7 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
  }
  const probe=net.createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));const base=`http://localhost:${port}`;
  let logs='',browser;
- const server=spawn(path.join(ROOT,'player/.venv/bin/gunicorn'),['--config','gunicorn.conf.py','wsgi:application'],{cwd:path.join(ROOT,'player'),env:{...process.env,PANELPLAY_MODE:'hosted',PANELPLAY_DATA_DIR:data,PORT:String(port),PANELPLAY_PUBLIC_URL:base,PANELPLAY_SESSION_SECRET:'fixture-session-secret-123456789012345678901234',PANELPLAY_ADMIN_PASSWORD:'fixture-admin-password-12345',PANELPLAY_STRIPE_MODE:'disabled',OPENAI_API_KEY:'test-not-a-real-key',GOOGLE_CLIENT_ID:'',GOOGLE_CLIENT_SECRET:''},stdio:['ignore','pipe','pipe']});
+ const server=spawn(path.join(ROOT,'player/.venv/bin/gunicorn'),['--config','gunicorn.conf.py','wsgi:application'],{cwd:path.join(ROOT,'player'),env:{...process.env,PANELPLAY_MODE:'hosted',PANELPLAY_DATA_DIR:data,PORT:String(port),PANELPLAY_PUBLIC_URL:base,PANELPLAY_SESSION_SECRET:'fixture-session-secret-123456789012345678901234',PANELPLAY_ADMIN_PASSWORD:'fixture-admin-password-12345',PANELPLAY_STRIPE_MODE:'disabled',PANELPLAY_WELCOME_CREDITS:'600',OPENAI_API_KEY:'test-not-a-real-key',GOOGLE_CLIENT_ID:'',GOOGLE_CLIENT_SECRET:''},stdio:['ignore','pipe','pipe']});
  server.stdout.on('data',x=>logs+=x);server.stderr.on('data',x=>logs+=x);
  try{
   let ready=false;for(let i=0;i<100;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break;}}catch{}await pause(100);}assert.ok(ready,'fixture server');
@@ -87,7 +87,9 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
   }
   // The image viewer keeps the route and scroll position.
   await page.goto(base+'/'+catalog[0].href);await page.locator('.episode-image').evaluate(img=>img.decode());await page.locator('[data-start-reading]').click();await page.locator('.episode-image').focus();const beforeViewer=await page.evaluate(()=>({hash:location.hash,scroll:scrollY}));await page.keyboard.press('Enter');await page.locator('#lightbox').waitFor({state:'visible'});await page.locator('#viewer-zoom-in').click();assert.equal(await page.locator('#viewer-zoom').innerText(),'125%');await page.keyboard.press('Escape');await page.locator('#lightbox').waitFor({state:'hidden'});assert.deepEqual(await page.evaluate(()=>({hash:location.hash,scroll:scrollY})),beforeViewer);
-  assert.equal(generated,catalog.length);const account=await (await context.request.get(base+'/api/account')).json();assert.equal(account.balance,1500);
+  assert.equal(generated,catalog.length);const account=await (await context.request.get(base+'/api/account')).json();assert.equal(account.balance,600);
+  await page.goto(base+'/#coins');await page.locator('.wallet-heading').waitFor();
+  assert.equal(await page.locator('.wallet-heading p').innerText(),'New accounts get 600 welcome credits, enough for 2 comic pages.');
   await page.goto(base+'/#works');await page.locator('.book-card').first().waitFor();assert.equal(await page.locator('.book-card').count(),catalog.length);
   assert.deepEqual(errors,[]);assert.doesNotMatch(logs,/Traceback|ERROR/);
   console.log('PASS: fifteen stories in three direct relationship shelves, distinct free previews and synopses, five widths, first choice survives signup and reload, cross-story cache isolation, correct photos/names/snapshot per edition, generation starts on scene one (mocked), replay links, original balance unchanged.');

@@ -94,6 +94,21 @@ class HostedTests(unittest.TestCase):
                     self.assertEqual(response.mimetype, 'image/webp')
                     self.assertEqual(response.headers['X-Content-Type-Options'], 'nosniff')
 
+    def test_600_welcome_credits_are_consistent_and_leave_existing_accounts_unchanged(self):
+        self.login(self.a)
+        self.assertEqual(self.request(self.a,'/api/account').json['balance'],1500)
+        with patch.dict(os.environ,{'PANELPLAY_WELCOME_CREDITS':'600'}):
+            self.login(self.b)
+            before=self.request(self.b,'/api/account').json
+            self.assertEqual(before['balance'],600)
+            self.assertEqual(len([row for row in before['history'] if row['id']=='welcome']),1)
+            self.assertEqual(self.request(self.b,'/api/account').json['balance'],600)
+            self.assertEqual(self.request(self.a,'/api/account').json['balance'],1500)
+            catalog=self.request(self.b,'/api/payments/config').json
+            self.assertEqual((catalog['welcomeCredits'],catalog['pagePrice']),(600,300))
+            admin=self.app.test_client();self.login(admin,True)
+            self.assertIn('600 welcome credits',self.request(admin,'/admin').text)
+
     def test_auth_origin_csrf_host_and_local_mode_guards(self):
         with self.request(self.a,'/') as response:self.assertEqual(response.status_code,200)
         self.assertEqual(self.request(self.a,'/api/productions').status_code,401)

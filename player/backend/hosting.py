@@ -138,7 +138,7 @@ def install(app):
         return render_template('admin.html', csrf=csrf_token(), rows=rows, published=published,
                                deletion_requests=auth.pending_deletions(), privacy_reports=privacy_reports.pending(),
                                missing=missing, total=len(STORIES), imported=session.pop('admin_import', None),
-                               request_id=uuid.uuid4().hex)
+                               request_id=uuid.uuid4().hex,welcome_credits=account.welcome_credits(),page_price=account.PRICE)
 
     # Same hosted admin authentication, origin and CSRF checks as the form.
     app.add_url_rule('/admin/import/chunk', 'admin_import_chunk', BundleUpload().receive, methods=['POST'])

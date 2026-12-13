@@ -59,7 +59,7 @@ Railway 新建作品只记录该集的固定 `templateId`，生成和阅读时�
 | `PANELPLAY_IMAGE_SIZE` | 默认 `1024x1536` |
 | `PANELPLAY_IMAGE_QUALITY` | 默认 `medium` |
 | `OPENAI_IMAGE_TIMEOUT` | 默认 `600` 秒；超时不自动重复提交，避免重复费用 |
-| `PANELPLAY_WELCOME_CREDITS` | 默认 `1500`，每个新账户五页；可设 `0`，由管理员分配 |
+| `PANELPLAY_WELCOME_CREDITS` | 默认 `600`，每个新账户两页；可设 `0`，由管理员分配 |
 | `PANELPLAY_DAILY_PAGE_LIMIT` | 默认 `30`，全站每天 UTC 最多接受 30 页绘制提交，包含失败尝试 |
 | `PANELPLAY_MAX_PENDING_JOBS` | 默认 `8`，全站排队及执行中的任务上限 |
 | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | 建议 `660`，给部署切换时的绘制任务留出收尾时间 |
@@ -70,7 +70,7 @@ Railway 新建作品只记录该集的固定 `templateId`，生成和阅读时�
 
 - 每页预扣 300 积分；成功页保留扣款，失败或重启中断的未完成页自动退回；重绘也按页计费。
 - 云端关闭“免费领取积分”；Stripe 配置完成后启用充值。`/admin` 可按访客空间标识分配额度，同一次操作重复提交不会重复入账。
-- 每个新账户默认送 1,500 积分，退出、换浏览器或再次登录不重复发放。保留全站每日上限。
+- Railway 每个新账户默认送 600 积分，退出、换浏览器或再次登录不重复发放。保留全站每日上限。
 - 每个访客的漫画成品、历史上传照片（旧版）和账本位于 `/data/visitors/<随机标识>/`；读取、下载、切换版本与删除均限定在自己的空间。
 - 邮箱密码注册与登录、退出、修改密码已实现。密码以 scrypt 哈希保存，登录会话可撤销；退出使该会话失效，修改密码会退出其他会话。账户在其他浏览器登录后找回同一份作品和积分。Google 登录已接入（配置见 [Google / Gmail 登录](google-login.md)）；尚未接入邮件验证码、邮件重置密码；可在 Account 保存备用恢复码，忘记密码时通过 Sign In → Recover with a saved key 重置。恢复码使用后失效。Stripe 配置见 [Stripe 接入说明](stripe.md)。
 - `auth.sqlite`、本地 `.auth-session-secret` 与原有 JSON 账本都在私有数据目录中，备份时一起保留。已使用旧版云端邀请会话的用户，在原浏览器注册可绑定原空间；换浏览器可先通过原恢复码恢复，再注册绑定。
