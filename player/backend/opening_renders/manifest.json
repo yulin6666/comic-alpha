@@ -91,6 +91,20 @@
       "renderSha256": "1a1d2d792144f7ecc807b202e518a2b09203b6495d3fe3fd1deecccef092edaf",
       "model": "gpt-image-2",
       "approved": true
+    },
+    "cheating-fiance": {
+      "scriptSha256": "f2c1bc7c1dd9e95a1aecc724fa5a3534ca8231d0ceb2837d3c1d9cacea105f12",
+      "artSha256": "bd8287621bff085b87c8e19d285691e1736a3415e84e46aeeaa6ffb7a7d40ea6",
+      "renderSha256": "0922b6e597dae280ca0ec51fcc9df8ba68068f93b3959955cfeb84ebd8ffd5eb",
+      "model": "gpt-image-2",
+      "approved": true
+    },
+    "cooking-for-her": {
+      "scriptSha256": "6685e9c7b55c00401eb13cec5e0df09ac2d3a04d66c983050288c2933dd7d097",
+      "artSha256": "2c680107d30a3c04c5583fd528e8810844e780eebce96a46aa8131a9382a4ff0",
+      "renderSha256": "b4030f5a56c96433481516d1cfc61ed15a08dd0632bc285ad0999d9777bb2435",
+      "model": "gpt-image-2",
+      "approved": true
     }
   }
 }
