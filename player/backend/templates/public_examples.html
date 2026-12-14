@@ -1,0 +1,28 @@
+{% extends "public_resource.html" %}
+{% block content %}
+<div class="page-heading"><div>
+  <span class="eyebrow">CAST MY COMIC · PLAYABLE OPENINGS</span>
+  <h1>Three interactive comic examples to try</h1>
+  <p>Each free opening ends at a decision. See what the story puts in front of you, then decide how you would respond. No account or photos are needed to read scene one.</p>
+</div></div>
+{% for card in cards %}
+<article class="panel discovery-example">
+  <a href="{{ card.href }}" aria-label="Read {{ card.title }}"><img
+    src="{{ card.imageUrl|replace('-scene-cover-v2.webp', '-320-v1.webp') }}"
+    alt="{{ card.title }} cover" width="320" height="427" {% if not loop.first %}loading="lazy"{% endif %}></a>
+  <div>
+    <span class="eyebrow">{{ card.theme }}</span>
+    <h2><a href="{{ card.href }}">{{ card.title }}</a></h2>
+    <p>{{ card.intro }}</p><p>{{ card.note }}</p>
+    {% if card.choices %}<p><strong>At the end of the opening:</strong></p>
+    <ul>{% for choice in card.choices %}<li>{{ choice.text }}</li>{% endfor %}</ul>{% endif %}
+    <a class="btn primary" href="{{ card.href }}#comic-opening">Read the free opening ↓</a>
+  </div>
+</article>
+{% endfor %}
+<section class="panel">
+  <h2>What happens after you choose?</h2>
+  <p>The opening is a published comic, not a personalized one. When you pick a response, you can sign in, name the characters, and cast two consenting adults. Generating your illustrated version uses credits. Your first choice carries into that edition, and you can make more decisions as you read.</p>
+</section>
+<a class="btn" href="/#choose-stories">Browse all stories</a> <a class="btn" href="/photo-guide">See which photos work best</a>
+{% endblock %}

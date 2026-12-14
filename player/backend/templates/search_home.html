@@ -4,11 +4,11 @@
     <h1 id="home-title">Star in your own<br><em>interactive comic.</em></h1>
     <p>Cast My Comic turns two photos into the lead and co-star of an interactive comic. Read a free opening, choose what happens next, then create your own edition.</p>
     <a class="btn primary large" href="#choose-stories">Find My Story ↓</a>
-    <a class="discovery-note" href="{{ guide }}">How it works: free openings and personalized pages</a>
+    <div class="discovery-note"><a href="/comic-examples">See three free examples</a> · <a href="{{ guide }}">How it works</a></div>
   </div>
   {% if hero %}
   <a class="discovery-art" href="/stories/{{ hero.id }}" aria-label="Read {{ hero.title }}">
-    <img src="{{ hero.imageUrl }}" alt="{{ hero.title }} cover" width="640" height="854" fetchpriority="high">
+    <img src="{{ hero.imageUrl }}" srcset="{{ hero.imageUrl|replace('-scene-cover-v2.webp', '-320-v1.webp') }} 320w, {{ hero.imageUrl }} 640w" sizes="(max-width: 700px) 116px, 42vw" alt="{{ hero.title }} cover" width="640" height="854" fetchpriority="high">
   </a>
   {% endif %}
 </section>
@@ -22,7 +22,7 @@
       {% for story in group.stories %}
       <article class="catalog-story">
         <a class="catalog-link" href="/stories/{{ story.id }}">
-          <div class="catalog-art"><img src="{{ story.imageUrl }}" alt="{{ story.title }} cover" width="640" height="854" loading="lazy"></div>
+          <div class="catalog-art"><img src="{{ story.imageUrl }}" srcset="{{ story.imageUrl|replace('-scene-cover-v2.webp', '-320-v1.webp') }} 320w, {{ story.imageUrl }} 640w" sizes="(max-width: 700px) 45vw, (max-width: 900px) 30vw, 260px" alt="{{ story.title }} cover" width="640" height="854" loading="lazy"></div>
           <div class="catalog-copy">
             <span class="catalog-category">{{ story.category }}</span>
             <h3>{{ story.title }}</h3><p>{{ story.subtitle }}</p>

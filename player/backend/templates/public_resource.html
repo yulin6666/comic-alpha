@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#110E14">
+  {% include "search_head.html" %}
+  <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Cast My Comic home"><span class="brand-word">panel<span>play</span><i></i></span></a>
+    <nav aria-label="Main navigation"><a href="/#choose-stories">Stories</a><a href="/how-it-works">How It Works</a></nav>
+  </header>
+  <main id="main" class="search-guide" tabindex="-1">{% block content %}{% endblock %}</main>
+  <footer><a href="/">Cast My Comic</a><div><a href="/comic-examples">Comic examples</a><a href="/photo-guide">Photo guide</a><a href="/static/privacy.html">Privacy &amp; reporting</a></div></footer>
+</body>
+</html>

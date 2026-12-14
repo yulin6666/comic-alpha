@@ -255,6 +255,7 @@ class CatalogStoryTests(unittest.TestCase):
             self.sources[slug]=source
 
     @patch.dict(os.environ, {'PANELPLAY_MODE':'hosted','PANELPLAY_PUBLIC_URL':'http://localhost',
+                            'PANELPLAY_ADDITIONAL_ORIGINS':'https://castmycomic.com',
                             'PANELPLAY_SESSION_SECRET':'s'*40,'PANELPLAY_ADMIN_PASSWORD':'test-password-admin',
                             'OPENAI_API_KEY':'dummy'})
     def test_search_html_sitemap_and_crawl_boundaries(self):
@@ -290,10 +291,45 @@ class CatalogStoryTests(unittest.TestCase):
         sitemap=client.get('/sitemap.xml')
         self.assertEqual(sitemap.status_code,200)
         self.assertEqual(sitemap.mimetype,'application/xml')
-        urls=[i.text for i in ElementTree.fromstring(sitemap.data).findall('.//{*}loc')]
-        self.assertEqual(set(urls),{root+'/',root+'/how-it-works',
+        tree=ElementTree.fromstring(sitemap.data)
+        urls=[i.text for i in tree.findall('./{*}url/{*}loc')]
+        self.assertEqual(set(urls),{root+'/',root+'/how-it-works',root+'/comic-examples',root+'/photo-guide',
                                    *(root+'/stories/'+slug for slug in featured.STORIES)})
         self.assertEqual(len(urls),len(set(urls)))
+        namespace='{http://www.google.com/schemas/sitemap-image/1.1}'
+        images=[node.text for node in tree.findall('.//'+namespace+'image/'+namespace+'loc')]
+        self.assertEqual(len(set(images)), 2*len(featured.STORIES))
+        self.assertIn(root+'/api/stories/grocery-audit/pages/P01/image', images)
+        for url in images:
+            self.assertTrue(url.startswith(root+'/api/stories/') or url.startswith(root+'/static/assets/'))
+        for path in ('/comic-examples','/photo-guide'):
+            page=client.get(path)
+            self.assertEqual(page.status_code,200)
+            self.assertIn('<link rel="canonical" href="'+root+path+'"',page.text)
+            self.assertEqual(page.text.count('<h1'),1)
+            self.assertIn('application/ld+json',page.text)
+            self.assertNotIn('PRIVATE-SCRIPT',page.text)
+            self.assertNotIn('Set-Cookie',page.headers)
+        examples=client.get('/comic-examples').text
+        self.assertEqual(examples.count('class="panel discovery-example"'),3)
+        self.assertIn('href="/stories/grocery-audit#comic-opening"',examples)
+        self.assertIn('href="/comic-examples"',home.text)
+        for slug in featured.STORIES:
+            for suffix, fmt, size in (('-320-v1.webp','WEBP',(320,426)),('-share-v1.jpg','JPEG',(1200,630))):
+                with client.get('/static/assets/'+slug+suffix) as img:
+                    self.assertEqual(img.status_code,200)
+                    with Image.open(io.BytesIO(img.data)) as decoded:
+                        self.assertEqual((decoded.format,decoded.size),(fmt,size))
+        key='a'*32
+        with patch.dict(os.environ,{'PANELPLAY_INDEXNOW_KEY':key}):
+            verification=client.get('/'+key+'.txt',base_url=root)
+            self.assertEqual((verification.status_code,verification.text),(200,key))
+            self.assertEqual(verification.headers['X-Robots-Tag'],'noindex')
+            self.assertNotIn('Set-Cookie',verification.headers)
+            self.assertEqual(client.get('/'+key+'.txt').status_code,404)
+            self.assertEqual(client.get('/robots-test.txt',base_url=root).status_code,404)
+            self.assertEqual(client.get('/'+('b'*32)+'.txt',base_url=root).status_code,404)
+
         robots=client.get('/robots.txt')
         self.assertEqual(robots.status_code,200)
         self.assertEqual(robots.mimetype,'text/plain')

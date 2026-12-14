@@ -143,6 +143,18 @@ def create_app():
     def search_guide():
         return search_discovery.guide()
 
+    @app.get(search_discovery.EXAMPLES)
+    def search_examples():
+        return search_pages.render_examples()
+
+    @app.get(search_discovery.PHOTOS)
+    def search_photos():
+        return search_pages.render_photo_guide()
+
+    @app.get('/<string:token>.txt')
+    def search_indexnow(token):
+        return search_discovery.indexnow_key(token + '.txt')
+
     @app.get('/robots.txt')
     def search_robots():
         return search_discovery.robots()

@@ -20,7 +20,7 @@ Railway or change OAuth/payment endpoints for SEO.
   surfaces, and the old static app shell. Local HTML is not indexable.
 - The public pages include titles, descriptions, canonical/share metadata,
   and visible-content structured data. No artificial ratings, crawlers-only
-  copy, `llms.txt`, or automatic index submission are needed.
+  copy, `llms.txt`, are needed.
 
 ## Site-owner checklist
 
@@ -37,3 +37,19 @@ Railway or change OAuth/payment endpoints for SEO.
    Put editorial effort into a few useful examples with real product outputs,
    not many near-duplicate keyword pages. AI citations and rankings are not
    guaranteed.
+
+## Editorial pages, social cards and IndexNow
+- `/comic-examples` compares three real openings and shows their actual first
+  choices. `/photo-guide` answers casting questions before upload. Both link
+  into the product without requiring sign-in or JavaScript to read.
+- The sitemap lists public covers and first-page art under each story. The site
+  uses 320-pixel WebP cover alternatives on small screens and 1200×630 JPEG
+  social cards. Never use any user photo or generated private edition in them.
+- IndexNow is a release notification for participating search engines, **not**
+  a Google submission or a guarantee of indexing. Keep the verification-key
+  value in Railway's `PANELPLAY_INDEXNOW_KEY`, never in Git or logs. After
+  verifying a production release, set the same value in the running process
+  environment and pass only new or changed public paths to:
+  `python3 ops/search/notify-indexnow.py / /comic-examples /photo-guide`.
+  The script rejects paths not listed in the live sitemap. Do not poll,
+  re-submit unchanged pages on a schedule, or send private URLs.

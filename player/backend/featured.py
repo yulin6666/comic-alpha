@@ -83,7 +83,7 @@ def characters(source):
             'opponent':{'name':'约书亚','description':'Her co-star · An apology that came too late'}}
 
 
-def public_catalog():
+def public_catalog(*, include_openings=False):
     items=[]
     for slug in selections():
         if slug not in STORIES:continue
@@ -92,6 +92,9 @@ def public_catalog():
                       'displayTitle':details.get('displayTitle',source['title']),'group':details.get('group','moving-on'),
                       'subtitle':details['subtitle'],'imageUrl':details.get('cover',f'/api/stories/{slug}/cover'),
                       'href':f'/stories/{slug}'})
+        if include_openings:
+            start=(source.get('interaction') or {}).get('startPageId') or page_ids(source)[0]
+            items[-1]['openingImageUrl']=f'/api/stories/{slug}/pages/{start}/image'
     items.sort(key=lambda item:list(STORIES).index(item['id']))
     return {'items':items,'groups':copy.deepcopy(GROUPS)}
 
