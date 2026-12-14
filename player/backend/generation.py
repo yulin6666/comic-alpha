@@ -188,7 +188,7 @@ def render_page(manifest,index,settings):
         if grid is not None:grid.unlink(missing_ok=True)
 
 
-def start(identity, body, photo_files=None):
+def start(identity, body, photo_files=None, photo_form=None):
     settings=validate_settings(body)
     with LOCK:
         manifest=load('productions',identity)
@@ -200,15 +200,29 @@ def start(identity, body, photo_files=None):
             indices=[i for i in range(count) if not manifest['pages'].get(str(i),{}).get('versions')]
         if not isinstance(indices,list) or not indices or len(set(indices))!=len(indices) or any(type(i) is not int or not 0<=i<count for i in indices):
             raise ValueError('Choose the pages to generate.')
+        selected = {}
         if hosted():
-            if not photo_files or set(photo_files) != {'selfPhoto','opponentPhoto'} or any(len(photo_files.getlist(name)) != 1 for name in photo_files):
-                raise ValueError('Select two photos in this tab before drawing.')
-            settings['_character_photos'] = tuple(photo_bytes(photo_files[role]) for role in ('opponentPhoto','selfPhoto'))
+            import saved_photos
+            roles = ('opponentPhoto', 'selfPhoto')
+            if photo_files is None or any(key not in roles for key in photo_files):
+                raise ValueError('Choose two photos before drawing.')
+            references = []
+            for role in roles:
+                files = photo_files.getlist(role)
+                saved = photo_form.getlist(role + 'Id') if photo_form is not None else []
+                if len(files) + len(saved) != 1:
+                    raise ValueError('Choose one photo per character before drawing.')
+                if saved:
+                    references.append(saved_photos.read_png(saved[0]))
+                    selected[role] = saved[0]
+                else:
+                    references.append(photo_bytes(files[0]))
+            settings['_character_photos'] = tuple(references)
         indices=sorted(indices)
         job={'id':uuid.uuid4().hex,'status':'queued','pages':indices,'completed':0,'total':len(indices),'error':None,'startedAt':now()}
         if hosted():job.update(photoConsentVersion='v1',photoConsentAt=now())
         charged=manifest.get('creditMode') in {'local-demo','hosted-beta'}
-        previous=(manifest.get('job'),manifest['status'],manifest.get('settings'))
+        previous=(manifest.get('job'),manifest['status'],manifest.get('settings'),manifest.get('savedPhotos'))
         admitted=False
         try:
             if hosted():
@@ -219,6 +233,7 @@ def start(identity, body, photo_files=None):
             else:
                 paid=None
             if charged:account.reserve(job['id'],identity,len(indices),manifest['title'],paid_credits=paid)
+            if hosted():manifest['savedPhotos']=selected
             manifest['job']=job
             manifest['status']='queued'
             # Only non-secret settings are retained for reproducibility.
@@ -227,7 +242,7 @@ def start(identity, body, photo_files=None):
             try:
                 EXECUTOR.submit(copy_context().run,run,identity,job['id'],settings)
             except Exception:
-                manifest.update(zip(('job','status','settings'),previous))
+                manifest.update(zip(('job','status','settings','savedPhotos'),previous))
                 save(manifest)
                 raise
         except Exception:

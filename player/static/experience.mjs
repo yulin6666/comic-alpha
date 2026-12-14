@@ -1,4 +1,5 @@
-import {photoNotice,photoConsent,photoJob} from './photo-privacy.mjs';
+import {photoNotice,photoConsent,photoJob,storageChoice} from './photo-privacy.mjs';
+import {setupPhotoLibrary,collectChoices,buildPhotoSettings} from './saved-photos.mjs';
 import {googleButton,beginGoogle} from './auth-ui.mjs';
 import {setupRecoveryPanel} from './payments-ui.mjs';
 import {addAccountFeedback} from './account-feedback.mjs';
@@ -50,12 +51,13 @@ export async function castingView({main,api,state,token,notify,storyId}){
  if(!route){location.replace(episodeHash(episode));return;}
  state.pendingChoice={storyId:episode.id,route};
  const selected=episode.choices.find(choice=>choice.targetPageId===route[1]);
- main.innerHTML=`<div class="cast-page"><a class="back" href="${E(episodeHash(episode))}">Back to the Opening</a><section class="episode-casting" id="episode-casting"><span class="eyebrow">${E(episode.title)}</span><h1>This time, you take the lead.</h1><p>Choose your character names and upload a photo of you and your co-star. We will draw your edition from scene one, keep your first choice, and let you decide what comes next.</p>${selected?`<div class="selected-choice" role="status"><span>Your first move</span><strong>${E(selected.text)}</strong></div>`:''}<form id="episode-cast-form"><div class="casting-pair">${upload('self','You · The lead',episode.characters.self.name)}${upload('opponent','Your co-star',episode.characters.opponent.name)}</div><p class="input-note">Use clear solo portraits with unobstructed faces.</p>${state.hosted?photoNotice+photoConsent:'<p class="input-note">Photos are sent to OpenAI when you generate a page.</p>'}<p class="error-inline" id="episode-cast-error" role="alert" hidden></p><button class="btn primary large wide" type="submit">Create My Comic from Scene One</button><p class="input-note">Start with scene one · 300 credits · Automatically saved</p></form></section></div>`;
+ main.innerHTML=`<div class="cast-page"><a class="back" href="${E(episodeHash(episode))}">Back to the Opening</a><section class="episode-casting" id="episode-casting"><span class="eyebrow">${E(episode.title)}</span><h1>This time, you take the lead.</h1><p>Choose your character names and select photos for you and your co-star. We will draw your edition from scene one, keep your first choice, and let you decide what comes next.</p>${selected?`<div class="selected-choice" role="status"><span>Your first move</span><strong>${E(selected.text)}</strong></div>`:''}<form id="episode-cast-form"><div class="casting-pair">${upload('self','You · The lead',episode.characters.self.name)}${upload('opponent','Your co-star',episode.characters.opponent.name)}</div><p class="input-note">Use clear solo portraits with unobstructed faces.</p>${state.hosted?photoNotice+photoConsent+storageChoice:'<p class="input-note">Photos are sent to OpenAI when you generate a page.</p>'}<p class="error-inline" id="episode-cast-error" role="alert" hidden></p><button class="btn primary large wide" type="submit">Create My Comic from Scene One</button><p class="input-note">Start with scene one · 300 credits · Automatically saved</p></form></section></div>`;
  const form=$('#episode-cast-form');
  form.querySelectorAll('input[type=file]').forEach(input=>{
   const slot=input.closest('.cast-upload'),label=input.closest('.upload'),error=slot.querySelector('.photo-error'),actions=slot.querySelector('.photo-actions');
   let previewURL=null,revision=0;
   const clear=()=>{revision++;if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null;}label.querySelector('img')?.remove();label.classList.remove('has-photo');actions.hidden=true;input.value='';input.setCustomValidity('');input.removeAttribute('aria-invalid');error.hidden=true;};
+  input.addEventListener('panelplay:clear-upload',clear);
   slot.querySelector('[data-photo-replace]').onclick=()=>input.click();
   slot.querySelector('[data-photo-remove]').onclick=()=>{clear();input.focus();};
   input.onchange=async()=>{
@@ -69,12 +71,14 @@ export async function castingView({main,api,state,token,notify,storyId}){
    if(previewURL)URL.revokeObjectURL(previewURL);previewURL=url;state.photoURLs.push(url);label.querySelector('img')?.remove();label.prepend(image);label.classList.add('has-photo');actions.hidden=false;
   };
  });
+ if(state.hosted)setupPhotoLibrary(form,api);
  form.onsubmit=async event=>{
   event.preventDefault();const button=form.querySelector('[type=submit]'),error=$('#episode-cast-error');button.disabled=true;button.setAttribute('aria-busy','true');form.setAttribute('aria-busy','true');button.textContent='Saving your cast…';error.hidden=true;let created;
   try{
    const body=new FormData(form);body.set('route',JSON.stringify(route));
-   const photos={selfPhoto:body.get('selfPhoto'),opponentPhoto:body.get('opponentPhoto')};
-   if(state.hosted){body.delete('selfPhoto');body.delete('opponentPhoto');}
+   const photos=state.hosted?await collectChoices(form,api,{active:()=>token===state.route}):null;
+   if(token!==state.route)return;
+   if(state.hosted){for(const key of ['selfPhoto','opponentPhoto','selfPhotoId','opponentPhotoId','storageConsent'])body.delete(key);}
    created=await api(episodeAPI(episode.id)+'/cast',{method:'POST',body});if(token!==state.route)return;
    if(state.hosted)state.photoSession={id:created.id,...photos};
    button.textContent='Drawing your first scene…';
@@ -85,10 +89,13 @@ export async function castingView({main,api,state,token,notify,storyId}){
 
  };
 }
-export async function profileView({main,api,state,token,notify,refreshAccount}){
+export async function profileView({main,api,state,token,notify,refreshAccount,storyId}){
  const account=await api('/account');if(token!==state.route)return;
  main.innerHTML=`<div class="page-heading"><div><span class="eyebrow">YOUR ACCOUNT</span><h1>Your Story. Your Space.</h1><p>Your comics and credits stay with your account.</p></div><button class="btn" data-logout>Sign Out</button></div><div class="profile-grid"><div><form id="profile-form" class="panel"><div class="profile-avatar">${E(account.name.slice(0,1))}</div><h2>Your Profile</h2><p class="account-email">${E(state.user?.email)}</p><label class="field">Display name<input name="name" value="${E(account.name)}" maxlength="30" required autocomplete="nickname"></label><button class="btn primary" type="submit">Save Name</button></form>${state.user?.hasPassword===false?'<section class="panel password-panel"><h2>Signed in with Google</h2><p>Use your Google account to sign in. A PanelPlay password is not required.</p></section>':`<form id="password-form" class="panel password-panel"><h2>Change Password</h2><label class="field">Current password<input name="currentPassword" type="password" required maxlength="256" autocomplete="current-password"></label><label class="field">New password<input name="newPassword" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><p class="input-note">Use at least 12 characters. Changing it signs out other sessions.</p><p class="error-inline" id="password-error" role="alert" hidden></p><button class="btn" type="submit">Update Password</button></form>`}<section class="panel google-account"><h2>Google Sign-In</h2>${state.user?.googleLinked?'<span class="pill">Google connected</span><p>Continue with Google to return to this same account.</p>':`${state.googleEnabled?`<form id="connect-google-form"><label class="field">Current PanelPlay password<input name="currentPassword" type="password" maxlength="256" required autocomplete="current-password"></label>${googleButton(true,'Connect Google','connect-google')}<p class="input-note">Choose the Google account with the same email address. Your comics and credits stay here.</p><p id="google-link-error" class="error-inline" role="alert" hidden></p></form>`:'<p>Google sign-in is not available yet.</p>'}`}</section></div><section class="panel" id="account-recovery"></section></div>`;
- if(state.hosted&&state.user)addAccountFeedback({main,api});
+ if(state.hosted&&state.user){
+  addAccountFeedback({main,api});const photos=buildPhotoSettings(main,api);
+  if(storyId==='saved-photos'){photos.focus({preventScroll:true});photos.scrollIntoView({block:'start'});}
+ }
  setupRecoveryPanel($('#account-recovery'),{api,account});
  if(state.oauthError){notify(state.oauthError);state.oauthError=null;}
  const connectForm=$('#connect-google-form');

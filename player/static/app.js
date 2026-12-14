@@ -1,4 +1,5 @@
-import {photoNotice,photoConsent,photoJob} from './photo-privacy.mjs';
+import {photoNotice,photoConsent,photoJob,storageChoice} from './photo-privacy.mjs';
+import {setupPhotoLibrary,collectChoices} from './saved-photos.mjs';
 import {BranchReader} from './branch-reader.mjs';
 import {homeView,episodeView,castingView,walletView,profileView,artwork} from './experience.mjs';
 import {authView} from './auth-ui.mjs';
@@ -60,9 +61,9 @@ function characterNamesHTML(work,roles,running){
 }
 function workPhotosHTML(work,running){
  if(!state.hosted)return '';
- if(state.photoSession?.id===work.id)return '<p class="input-note" role="status">Both photos are ready in this tab. They are not saved to your account.</p><button type="button" class="btn text" id="clear-work-photos">Clear photos from this tab</button>';
- if(running)return '<p class="input-note">Photos are used only for the current drawing job.</p>';
- return `<form id="work-photos" aria-label="Select photos for drawing"><p class="input-note">Choose both photos again after refreshing or opening this comic on a new device. Your saved drawings are still available.</p><label class="field">Your photo<input type="file" name="selfPhoto" accept="image/png,image/jpeg,image/webp" required></label><label class="field">Co-star photo<input type="file" name="opponentPhoto" accept="image/png,image/jpeg,image/webp" required></label>${photoNotice}${photoConsent}</form>`;
+ if(state.photoSession?.id===work.id)return '<p class="input-note" role="status">Both photos are ready for this comic in this tab.</p><button type="button" class="btn text" id="clear-work-photos">Change photos</button>';
+ if(running)return '<p class="input-note">Your selected photos are in use for this drawing job.</p>';
+ return `<form id="work-photos" aria-label="Select photos for drawing"><p class="input-note">Use saved photos or choose new ones. If you saved the photos used for this comic, they are selected here when available.</p><label class="field">Your photo<input type="file" name="selfPhoto" accept="image/png,image/jpeg,image/webp" required></label><label class="field">Co-star photo<input type="file" name="opponentPhoto" accept="image/png,image/jpeg,image/webp" required></label>${photoNotice}${photoConsent}${storageChoice}</form>`;
 }
 function workPanel(work){
  const running=busy(work),count=Object.values(work.pages).filter(page=>page.versions?.length).length;
@@ -83,7 +84,7 @@ function choicesHTML(){
 }
 function previewHTML(){
  const work=state.work,index=state.page,page=work.pages[String(index)],version=page?.versions?.[page.current];
- return `<div class="preview-toolbar">${paginationHTML()}<span class="pill neutral">My Comics</span></div><div class="canvas" tabindex="-1">${version?`<img class="comic-image" src="${E(version.url)}" alt="Your comic page ${state.reader.enabled?state.reader.history.length+1:index+1} · Click to enlarge" role="button" tabindex="0">`:`<section class="empty"><span class="eyebrow">YOUR NEXT PAGE</span><h2>${busy(work)?'Your next page is taking shape.':'See Yourself in the Story'}</h2><p>${busy(work)?'Drawing takes a little time. Your page will save automatically, ready for you to return.':'Select “Draw This Page” to begin. Choose your photos again if this tab no longer has them.'}</p></section>`}</div>${choicesHTML()}${version?`<div class="preview-foot"><span>${version.nameRevision!==undefined&&version.nameRevision===(work.nameRevision||0)?'This page is saved automatically':(work.nameRevision?'Earlier character names · Redraw this page to update':'This page is saved automatically')}</span><div class="actions"><label class="sr-only" for="version">Image version</label><select class="version-select" id="version" ${busy(work)?'disabled':''}>${page.versions.map((v,i)=>`<option value="${i}" ${i===page.current?'selected':''}>Version ${i+1}</option>`).join('')}</select><a class="btn" href="${E(version.url)}" download="page-${index+1}.png">Download Page</a></div></div>`:''}`;
+ return `<div class="preview-toolbar">${paginationHTML()}<span class="pill neutral">My Comics</span></div><div class="canvas" tabindex="-1">${version?`<img class="comic-image" src="${E(version.url)}" alt="Your comic page ${state.reader.enabled?state.reader.history.length+1:index+1} · Click to enlarge" role="button" tabindex="0">`:`<section class="empty"><span class="eyebrow">YOUR NEXT PAGE</span><h2>${busy(work)?'Your next page is taking shape.':'See Yourself in the Story'}</h2><p>${busy(work)?'Drawing takes a little time. Your page will save automatically, ready for you to return.':'Select “Draw This Page” to begin. Use saved photos or choose new ones if needed.'}</p></section>`}</div>${choicesHTML()}${version?`<div class="preview-foot"><span>${version.nameRevision!==undefined&&version.nameRevision===(work.nameRevision||0)?'This page is saved automatically':(work.nameRevision?'Earlier character names · Redraw this page to update':'This page is saved automatically')}</span><div class="actions"><label class="sr-only" for="version">Image version</label><select class="version-select" id="version" ${busy(work)?'disabled':''}>${page.versions.map((v,i)=>`<option value="${i}" ${i===page.current?'selected':''}>Version ${i+1}</option>`).join('')}</select><a class="btn" href="${E(version.url)}" download="page-${index+1}.png">Download Page</a></div></div>`:''}`;
 }
 function renderWork(){
  const work=state.work;
@@ -101,17 +102,20 @@ function bindPreview(){
  $('#version')?.addEventListener('change',async event=>{try{state.work=await jsonPost(`/productions/${state.work.id}/pages/${state.page}`,{version:Number(event.target.value)},'PATCH');renderWork();notify('Image version saved.');}catch(error){notify(error.message);renderWork();}});
 }
 function bindWork(){
+ const defaults=state.hidePhotoDefaults===state.work.id?{}:state.work.savedPhotos;
+ setupPhotoLibrary($('#work-photos'),api,{defaults});
  async function generate(pages){
   const id=state.work.id,token=state.route;
+  if(state.startingWork===id)return;
+  state.startingWork=id;
   try{
    let photos=null;
    if(state.hosted){
     if(state.photoSession?.id===id)photos=state.photoSession;
     else{
      const form=$('#work-photos');if(!form?.reportValidity())return;
-     const inputs=new FormData(form);
-     photos={id,selfPhoto:inputs.get('selfPhoto'),opponentPhoto:inputs.get('opponentPhoto')};
-     if([photos.selfPhoto,photos.opponentPhoto].some(photo=>photo.size>12*1024*1024))throw new Error('Each photo must be 12 MB or smaller.');
+     photos={id,...await collectChoices(form,api,{active:()=>token===state.route})};
+     if(token!==state.route)return;
      state.photoSession=photos;
     }
    }
@@ -120,7 +124,7 @@ function bindWork(){
     if(!namesForm.reportValidity())return;
     const updated=await jsonPost(`/productions/${id}/characters`,names,'PATCH');if(token!==state.route)return;state.work=updated;renderWork();
    }}
-   const path=`/productions/${id}/generate`;const result=state.hosted?await api(path,photoJob(pages,photos)):await jsonPost(path,{...(pages?{pages}:{})});if(token!==state.route)return;state.work=result;renderWork();schedulePoll();refreshAccount();}catch(error){notify(error.message);}
+   const path=`/productions/${id}/generate`;const result=state.hosted?await api(path,photoJob(pages,photos)):await jsonPost(path,{...(pages?{pages}:{})});if(token!==state.route)return;state.work=result;state.hidePhotoDefaults=null;renderWork();schedulePoll();refreshAccount();}catch(error){if(token!==state.route)return;if(error.message.includes('saved photo is no longer available')){state.photoSession=null;renderWork();}notify(error.message);}finally{if(state.startingWork===id)state.startingWork=null;}
  }
  const namesForm=$('#character-names-form');
  if(namesForm)namesForm.onsubmit=async event=>{
@@ -130,7 +134,7 @@ function bindWork(){
   catch(err){if(token===state.route){error.textContent=err.message;error.hidden=false;}}
   finally{button.disabled=false;button.removeAttribute('aria-busy');}
  };
- $('#clear-work-photos')?.addEventListener('click',()=>{state.photoSession=null;renderWork();});
+ $('#clear-work-photos')?.addEventListener('click',()=>{state.photoSession=null;state.hidePhotoDefaults=state.work.id;renderWork();});
  $('#generate-missing').onclick=()=>generate([state.page]);
  $('#generate-route')?.addEventListener('click',()=>generate(plannedIndices().filter(i=>!state.work.pages[String(i)]?.versions?.length)));
  $('#generate-all')?.addEventListener('click',()=>generate(null));
@@ -138,7 +142,7 @@ function bindWork(){
   const work=state.work;button.disabled=true;
   try{await persistReading();await state.readingQueue;const response=await fetch(`/api/productions/${work.id}/download?scope=${button.dataset.export}`);if(!response.ok){const data=await response.json();throw new Error(data.error);}const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download=work.title+(button.dataset.export==='route'?'-this-path':'-all-drawn-branches')+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);notify('Your comic ZIP is ready. Download starting.');}catch(error){notify(error.message);}finally{button.disabled=false;}
  });
- $('#delete-work').onclick=async()=>{if(!confirm('Delete this comic, every image version, and both character photos? This cannot be undone.'))return;try{await api(`/productions/${state.work.id}`,{method:'DELETE'});if(state.photoSession?.id===state.work.id)state.photoSession=null;location.hash='#works';notify('Comic and photos deleted.');}catch(error){notify(error.message);}};
+ $('#delete-work').onclick=async()=>{if(!confirm('Delete this comic and every image version? Photos in Saved Photos will stay in your account.'))return;try{await api(`/productions/${state.work.id}`,{method:'DELETE'});if(state.photoSession?.id===state.work.id)state.photoSession=null;location.hash='#works';notify('Comic deleted.');}catch(error){notify(error.message);}};
 }
 function schedulePoll(){
  clearTimeout(state.timer);if(!state.work||!busy(state.work))return;
@@ -174,6 +178,7 @@ async function route(){
 }
 async function refreshAccount(accountValue){
  const member=state.authenticated&&!state.user?.emailVerificationRequired;
+ $('#nav-saved-photos').hidden=!state.hosted||!member;
  $('#sign-in-link').hidden=!!member;$('.account-menu').hidden=!member;$('#nav-credit-link').hidden=!member;
  if(!member)return;
  try{const value=accountValue||await api('/account');$('#nav-balance').textContent=value.balance.toLocaleString('en-US');$('#nav-avatar').textContent=value.name.slice(0,1);$('#nav-name').textContent=value.name;$('#nav-email').textContent=state.user?.email||'';$('#nav-credit-link').title=value.balance.toLocaleString('en-US')+' credits';$('#nav-credit-link').setAttribute('aria-label',value.balance.toLocaleString('en-US')+' credits · View balance and history');}catch{}

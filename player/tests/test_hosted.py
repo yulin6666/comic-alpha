@@ -295,6 +295,77 @@ class HostedTests(unittest.TestCase):
         generation.recover_jobs()
         self.assertEqual(self.request(self.a,'/api/account').get_json()['balance'],1500)
 
+    def save_portrait(self, client, csrf, color='red', **override):
+        portrait=io.BytesIO()
+        exif=Image.Exif();exif[270]='original-private-metadata'
+        Image.new('RGB',(80,100),color).save(portrait,format='JPEG',exif=exif)
+        portrait.seek(0)
+        return self.request(client,'/api/photos','POST',headers={'X-CSRF-Token':csrf},data={
+            'storageConsent':'private-photo-library-v1','photoConsent':'v1',
+            'photo':(portrait,'private-filename.jpg'),**override})
+
+    def test_opt_in_photo_library_is_private_compressed_and_deletable(self):
+        self.assertEqual(self.request(self.a,'/api/photos').status_code,401)
+        csrf=self.login(self.a);other=self.login(self.b)
+        root=Path(self.temp.name)/'saved-portraits'
+        self.assertEqual(self.save_portrait(self.a,csrf,storageConsent='').status_code,400)
+        self.assertEqual(self.save_portrait(self.a,csrf,photoConsent='').status_code,400)
+        self.assertEqual(self.save_portrait(self.a,'wrong').status_code,403)
+        self.assertEqual(self.save_portrait(self.a,csrf,photo=(io.BytesIO(b'bad'),'bad.jpg')).status_code,400)
+        self.assertFalse(root.exists())
+        response=self.save_portrait(self.a,csrf)
+        self.assertEqual(response.status_code,201,response.json)
+        saved=response.json['photo'];identity=saved['id']
+        self.assertEqual(set(saved),{'id','savedAt'})
+        self.assertEqual(self.save_portrait(self.a,csrf).json['photo'],saved)
+        self.assertEqual(self.request(self.a,'/api/photos').json['items'],[saved])
+        url=f'/api/photos/{identity}/image'
+        result=self.request(self.a,url)
+        self.assertEqual((result.status_code,result.content_type),(200,'image/jpeg'))
+        self.assertEqual(result.headers['Cache-Control'],'no-store')
+        self.assertEqual(result.headers['Cross-Origin-Resource-Policy'],'same-origin')
+        self.assertNotIn(b'original-private-metadata',result.data)
+        files=list(root.glob('*/*.jpg'));self.assertEqual(len(files),1)
+        self.assertEqual(files[0].stat().st_mode & 0o777,0o600)
+        self.assertEqual(self.request(self.b,'/api/photos').json['items'],[])
+        self.assertEqual(self.request(self.b,url).status_code,404)
+        self.assertEqual(self.request(self.b,'/api/photos/'+identity,'DELETE',headers={'X-CSRF-Token':other}).status_code,404)
+        self.assertEqual(self.request(self.a,'/api/photos/'+identity,'DELETE').status_code,403)
+        self.assertEqual(self.request(self.a,'/api/photos/'+identity,'DELETE',headers={'X-CSRF-Token':csrf}).status_code,200)
+        self.assertFalse(files[0].exists())
+        self.assertEqual(self.request(self.a,url).status_code,404)
+        self.assertEqual(self.request(self.a,'/api/photos').json['items'],[])
+
+    def test_reuse_and_mixed_portraits_keep_role_order_and_reject_other_accounts_or_removed(self):
+        csrf=self.login(self.a);other=self.login(self.b)
+        work=self.cast(self.a,csrf);other_work=self.cast(self.b,other)
+        key=self.save_portrait(self.a,csrf,'red').json['photo']['id']
+        blue=self.save_portrait(self.a,csrf,'blue').json['photo']['id']
+        def generate(client,token,identity,**data):
+            return self.request(client,f'/api/productions/{identity}/generate','POST',
+                headers={'X-CSRF-Token':token},content_type='multipart/form-data',data={'pages':'[0]','photoConsent':'v1',**data})
+        with patch.object(generation.EXECUTOR,'submit') as submit:
+            unauthorized=generate(self.b,other,other_work['id'],selfPhotoId=key,opponentPhoto=(photo(),'once.png'))
+            self.assertEqual(unauthorized.status_code,404)
+            self.assertEqual(self.request(self.b,'/api/account').json['balance'],1500)
+            rejected=generate(self.a,csrf,work['id'],selfPhotoId=key,selfPhoto=(photo(),'once.png'),opponentPhotoId=blue)
+            self.assertEqual(rejected.status_code,400)
+            self.assertEqual(self.request(self.a,'/api/account').json['balance'],1500)
+            submit.assert_not_called()
+            own=generate(self.a,csrf,work['id'],selfPhotoId=key,opponentPhoto=(photo('blue'),'once.png'))
+            self.assertEqual(own.status_code,202,own.json)
+            args=submit.call_args.args
+            first,second=args[-1]['_character_photos']
+            self.assertEqual(Image.open(io.BytesIO(first)).getpixel((0,0)),(0,0,255))
+            red=Image.open(io.BytesIO(second)).getpixel((0,0))
+            self.assertGreater(red[0],245)
+            self.assertEqual(own.json['savedPhotos'],{'selfPhoto':key})
+            self.assertEqual(len(list((Path(self.temp.name)/'saved-portraits').glob('*/*.jpg'))),2)
+        generation.recover_jobs()
+        self.request(self.a,'/api/photos/'+key,'DELETE',headers={'X-CSRF-Token':csrf})
+        self.assertEqual(generate(self.a,csrf,work['id'],selfPhotoId=key,opponentPhotoId=blue).status_code,404)
+        self.assertEqual(self.request(self.a,'/api/account').json['balance'],1500)
+
     def test_wrong_or_missing_photo_consent_and_bad_photo_stop_before_generation(self):
         csrf=self.login(self.a);work=self.cast(self.a,csrf)
         self.assertEqual(self.request(self.a,'/api/episode/cast','POST',

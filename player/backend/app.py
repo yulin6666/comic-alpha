@@ -12,6 +12,7 @@ from hosted_settings import image_settings
 import auth
 import google_login
 import storage
+import saved_photos
 import generation
 import scenarios
 import reading
@@ -29,11 +30,12 @@ from hosted_settings import image_settings
 
 class PhotoRequest(Request):
     def _private_photo_upload(self):
-        return hosted() and self.method=='POST' and self.path.startswith('/api/') and self.path.endswith(('/cast','/generate'))
+        return hosted() and self.method=='POST' and self.path.startswith('/api/') and (self.path=='/api/photos' or self.path.endswith(('/cast','/generate')))
 
     @property
     def max_content_length(self):
         if hosted() and self.path in {'/api/privacy/report','/api/feedback'}:return 8192
+        if hosted() and self.path == '/api/photos':return 13*1024*1024
         return 26*1024*1024 if self._private_photo_upload() else super().max_content_length
 
     @property
@@ -291,6 +293,37 @@ def create_app():
                      request.files.get('malePhoto'),request.files.get('femalePhoto'))
         return jsonify(storage.public_manifest(manifest)),201
 
+    @app.get('/api/photos')
+    def list_saved_photos():
+        if not hosted():return jsonify(error='Photo storage is available on the hosted site.'),404
+        return jsonify(items=saved_photos.entries(),limit=saved_photos.LIMIT)
+
+    @app.post('/api/photos')
+    def save_account_photo():
+        if not hosted():return jsonify(error='Photo storage is available on the hosted site.'),404
+        if request.form.getlist('storageConsent') != [saved_photos.SAVE_CONSENT] or request.form.getlist('photoConsent') != ['v1']:
+            raise ValueError('Separately confirm permission to use and save this photo.')
+        if set(request.files) != {'photo'} or len(request.files.getlist('photo')) != 1:
+            raise ValueError('Select exactly one photo to save.')
+        return jsonify(photo=saved_photos.save(request.files['photo'])),201
+
+    @app.get('/api/photos/<identity>/image')
+    def get_account_photo(identity):
+        if not hosted():return jsonify(error='Photo storage is available on the hosted site.'),404
+        # The account guard, plus the authenticated account ID in the path
+        # resolution, applies equally to images and to generation by ID.
+        with storage.LOCK:
+            response=send_file(io.BytesIO(saved_photos.path_for(identity).read_bytes()),
+                               mimetype='image/jpeg',conditional=False)
+        response.headers['Cross-Origin-Resource-Policy']='same-origin'
+        return response
+
+    @app.delete('/api/photos/<identity>')
+    def delete_account_photo(identity):
+        if not hosted():return jsonify(error='Photo storage is available on the hosted site.'),404
+        saved_photos.remove(identity)
+        return jsonify(deleted=True)
+
     @app.get('/api/productions/<identity>')
     def production(identity):
         with storage.LOCK:
@@ -320,10 +353,10 @@ def create_app():
     def generate(identity):
         if hosted():
             if request.mimetype!='multipart/form-data' or request.form.get('photoConsent')!='v1':
-                raise ValueError('Confirm your age and permission, then select both photos again.')
+                raise ValueError('Confirm your age and permission, then choose both photos.')
             try:body={'pages':json.loads(request.form.get('pages','null'))}
             except (ValueError,TypeError):raise ValueError('Choose valid pages to generate.') from None
-            return jsonify(storage.public_manifest(generation.start(identity,body,request.files))),202
+            return jsonify(storage.public_manifest(generation.start(identity,body,request.files,request.form))),202
         body=request.get_json(silent=True)
         if not isinstance(body,dict):
             raise ValueError('Provide valid generation settings.')
