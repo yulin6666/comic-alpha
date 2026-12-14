@@ -38,6 +38,7 @@ PANELPLAY_IMAGE_QUALITY=medium
 OPENAI_IMAGE_TIMEOUT=600
 PANELPLAY_WELCOME_CREDITS=600
 PANELPLAY_DAILY_PAGE_LIMIT=30
+PANELPLAY_FREE_DAILY_PAGE_LIMIT=6
 PANELPLAY_MAX_PENDING_JOBS=8
 PANELPLAY_STRIPE_MODE=disabled
 RAILWAY_DEPLOYMENT_DRAINING_SECONDS=660
@@ -45,7 +46,7 @@ RAILWAY_DEPLOYMENT_DRAINING_SECONDS=660
 
 在本机终端运行 `openssl rand -hex 32`，用输出填 `PANELPLAY_SESSION_SECRET`。再运行一次，作为独立的 `PANELPLAY_ADMIN_PASSWORD`，保存好管理员口令。
 
-Player 使用图片模型重绘已有分镜。模型配置名为 `PANELPLAY_IMAGE_MODEL`，当前值为 `gpt-image-2`。邮箱密码注册由 Player 自己处理，登录会话密钥使用 `PANELPLAY_SESSION_SECRET`。
+Player 使用图片模型重绘已有分镜。模型配置名为 `PANELPLAY_IMAGE_MODEL`，当前值为 `gpt-image-2`。邮箱密码注册由 Player 自己处理，登录会话密钥使用 `PANELPLAY_SESSION_SECRET`。在 Resend 验证发件子域（例如 `mail.castmycomic.com`）后，在 Railway Variables 填发信密钥 `RESEND_API_KEY` 与 `PANELPLAY_EMAIL_FROM`（例如 `Cast My Comic <verify@mail.castmycomic.com>`）。先确认真实邮件送达，再把 `PANELPLAY_EMAIL_VERIFICATION` 设置为 `required`；缺少发信配置时先保留 `disabled`，不要阻断老用户。
 
 ## 第 5 步　启用 Google 登录
 
@@ -84,7 +85,8 @@ uv run python backend/episode_bundle.py export ../.runtime/cheap-ex.zip --story 
 1. 用账号 A 选择故事，阅读开场、选择分支，再上传两张照片。默认赠送 600 积分，每页使用 300 积分。真实生成会使用 OpenAI API 额度。
 2. 用另一浏览器注册账号 B，确认作品列表和余额独立，B 访问 A 的照片或作品地址应返回 404。
 3. 生成完后重启服务，确认 A 再次登录仍能看到原有作品和余额。
-4. 在 Railway 为 `/data` 存储卷开启备份。需要暂停赠送时，将 `PANELPLAY_WELCOME_CREDITS` 设为 `0`，之后在 `/admin` 给指定空间发放积分。
+4. 在 Railway 为 `/data` 存储卷配置备份。每日上限维持 30 页（UTC 00:00 重置），其中最多 6 页可用非购买积分；可将 `PANELPLAY_FREE_DAILY_PAGE_LIMIT` 设为 `0` 暂停试用，不改余额或付费容量。付款积分按账本区分，不改变旧账号余额。同一账号最多同时接受一个绘制任务。
+5. 告警和匿名用量汇总见 [Telegram 监控](telegram-operations.md)。
 
 ## 常见问题
 

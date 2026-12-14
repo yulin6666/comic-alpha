@@ -31,6 +31,15 @@ def database():
         CREATE TABLE IF NOT EXISTS users (
           id TEXT PRIMARY KEY,email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,
           workspace TEXT NOT NULL UNIQUE,created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS verified_emails (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          email TEXT NOT NULL,verified_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS email_codes (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          nonce TEXT NOT NULL,digest TEXT NOT NULL,expires INTEGER NOT NULL,remaining INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS email_sends (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          source TEXT NOT NULL,created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS login_sessions (
           token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS deletion_requests (
@@ -110,8 +119,12 @@ def public_user(user):
     if not user:return None
     import account
     with visitor(user['workspace']):name=account.get()['name']
-    with database() as db:linked=db.execute("SELECT 1 FROM oauth_identities WHERE user_id=? AND provider='google'",(user['id'],)).fetchone()
-    return {'id':user['id'],'email':user['email'],'name':name,'hasPassword':bool(user['password_hash']),'googleLinked':bool(linked)}
+    import email_verification
+    with database() as db:
+        verified = email_verification.verified(db, user)
+        linked=db.execute("SELECT 1 FROM oauth_identities WHERE user_id=? AND provider='google'",(user['id'],)).fetchone()
+    return {'id':user['id'],'email':user['email'],'name':name,'hasPassword':bool(user['password_hash']),'googleLinked':bool(linked),
+            'emailVerified':verified, 'emailVerificationRequired':email_verification.required() and not verified}
 
 
 def status():
@@ -246,6 +259,8 @@ def pending_deletions():
 
 
 def install(app):
+    import email_verification
+    email_verification.install(app)
     if hosted():secret=os.environ['PANELPLAY_SESSION_SECRET']
     else:
         path=data_root()/'.auth-session-secret';path.parent.mkdir(parents=True,exist_ok=True)
@@ -266,6 +281,7 @@ def install(app):
     def account_guard():
         path=request.path
         if path.startswith(('/static/','/admin')) or path=='/api/health':return None
+        if path=='/api/ops/summary' and request.method in {'GET','HEAD'}:return None
         if path=='/api/payments/webhook' and request.method=='POST':return None
         user=current_user();g.user=user
         if user:g.owner_token=OWNER.set(user['workspace'])
@@ -276,6 +292,7 @@ def install(app):
             return jsonify(error='Sign in to continue.',loginUrl='/#login'),401
         if request.method not in {'GET','HEAD','OPTIONS'}:check_csrf()
         if path.endswith('/rewrite'):abort(404)
+        if user and request.method=='POST':return email_verification.guard(user)
 
     @app.teardown_request
     def clear_account_owner(_error):

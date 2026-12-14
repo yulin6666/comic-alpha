@@ -2,6 +2,7 @@ import {photoNotice,photoConsent,photoJob} from './photo-privacy.mjs';
 import {BranchReader} from './branch-reader.mjs';
 import {homeView,episodeView,castingView,walletView,profileView,artwork} from './experience.mjs';
 import {authView} from './auth-ui.mjs';
+import {requestVerification,verificationReminder,verificationView} from './email-verification.mjs';
 import {setupImageViewer} from './image-viewer.mjs';
 const $=(selector,root=document)=>root.querySelector(selector);
 const E=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -16,7 +17,9 @@ async function api(path,options={}){
  if(state.csrfToken)options={...options,headers:{...options.headers,'X-CSRF-Token':state.csrfToken}};
  let response;try{response=await fetch('/api'+path,options);}catch{throw new Error('Unable to connect. Please try again shortly.');}
  if(response.status===401){const error=await response.json();if(error.loginUrl){state.authenticated=false;state.photoSession=null;refreshAccount();requestLogin();}throw new Error(error.error||'Sign in to continue.');}
- const data=await response.json();if(!response.ok)throw new Error(data.error||'Something went wrong. Please try again.');return data;
+ const data=await response.json();
+ if(response.status===403&&data.code==='email_verification_required')requestVerification(state);
+ if(!response.ok)throw new Error(data.error||'Something went wrong. Please try again.');return data;
 }
 const jsonPost=(path,body,method='POST')=>api(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 async function gallery(token){
@@ -142,13 +145,15 @@ function schedulePoll(){
 async function route(){
  const token=++state.route;clearTimeout(state.timer);state.photoURLs.forEach(URL.revokeObjectURL);state.photoURLs=[];state.work=null;state.reader=null;state.page=0;
  const [name,identity]=(location.hash.slice(1)||'home').split('/');
- if(['cast','works','work','profile','coins'].includes(name)&&!state.authenticated){requestLogin();return;}
+ if(['cast','works','work','profile','coins','verify'].includes(name)&&!state.authenticated){requestLogin();return;}
+ if(name==='cast'&&state.user?.emailVerificationRequired){requestVerification(state);return;}
  if(['new','demo','story'].includes(name)){location.replace('#episode');return;}
  document.querySelectorAll('[data-nav]').forEach(link=>{const active=link.dataset.nav===(['work','works'].includes(name)?'works':['episode','cast','stories'].includes(name)?'episode':name);link.classList.toggle('active',active);if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
  main.innerHTML='<div class="loading" role="status">Opening your story…</div>';
  try{
   const ctx={main,api,state,token,notify,refreshAccount,storyId:identity};
   if(['login','signup','recover'].includes(name)){if(state.authenticated&&name!=='recover'){location.replace('#works');return;}authView(ctx,name);}
+  else if(name==='verify')await verificationView(ctx);
   else if(name==='episode')await episodeView(ctx);
   else if(name==='cast')await castingView(ctx);
   else if(name==='coins')await walletView(ctx);
@@ -159,6 +164,7 @@ async function route(){
    if(work.reading?.route?.length){const indices=work.reading.route.map(id=>work.source.interaction?work.source.interaction.pageIds.indexOf(id):Number(id));if(indices.every(i=>Number.isInteger(i)&&i>=0&&i<work.source.pages.length)){state.reader.history=indices.slice(0,-1);state.reader.index=indices.at(-1);}}
    state.page=state.reader.index;renderWork();schedulePoll();persistReading();
   }else{await homeView(ctx);if(name==='stories'&&token===state.route){const heading=$('#choose-stories .mood-section-heading h2')||$('#catalog-title');heading.tabIndex=-1;heading.focus({preventScroll:true});$('#choose-stories').scrollIntoView({block:'start'});}}
+  if(token===state.route&&state.user?.emailVerificationRequired&&['works','profile','coins'].includes(name))verificationReminder(ctx);
  }catch(error){if(token!==state.route)return;main.innerHTML=`<section class="empty" role="alert"><h2>Unable to Open This Page</h2><p>${E(error.message)}</p><div class="actions center-actions"><button class="btn primary" id="retry">Try Again</button><a class="btn" href="#home">Back to Home</a></div></section>`;$('#retry').onclick=route;}
 }
 async function refreshAccount(accountValue){

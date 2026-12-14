@@ -64,11 +64,29 @@ def claim(body):
     return public()
 
 
-def reserve(job_id, identity, count, title):
+def purchased_available(value):
+    if 'paidBalance' in value:
+        return min(max(0,value['balance']),max(0,value['paidBalance']))
+    # Conservative legacy migration: assume prior generation debits, net of
+    # generation refunds, could have drawn from purchases first.
+    invested=sum(value.get('stripePurchases',{}).values())
+    spend=sum(-row['amount'] for row in value['history']
+              if row['amount']<0 and row['label'].startswith('Illustrate “'))
+    returned=sum(row['amount'] for row in value['history']
+                 if row['label']=='Unfinished pages · Credits refunded')
+    return min(max(0,value['balance']),max(0,invested-max(0,spend-returned)))
+
+
+def reserve(job_id, identity, count, title, paid_credits=None):
     with LOCK:
         value=get();cost=count*PRICE
         if value['balance']<cost:raise ValueError(f'This task needs {cost} credits. Visit the Credits page to top up.')
-        value['reservations'][job_id]={'productionId':identity,'count':count}
+        available=purchased_available(value)
+        paid_used=(max(0,cost-(value['balance']-available)) if paid_credits is None else paid_credits)
+        if not 0<=paid_used<=min(cost,available) or cost-paid_used>value['balance']-available:
+            raise ValueError('There are not enough credits for this task.')
+        value['paidBalance']=available-paid_used
+        value['reservations'][job_id]={'productionId':identity,'count':count,'paidUsed':paid_used}
         entry(value,-cost,f'Illustrate “{presentation.title(title)}” · {count} '+('page' if count==1 else 'pages'))
         atomic_json(path(),value)
 
@@ -78,7 +96,9 @@ def settle(job_id, completed):
         value=get();reservation=value['reservations'].pop(job_id,None)
         if not reservation:return
         refund=max(0,reservation['count']-completed)*PRICE
-        if refund:entry(value,refund,'Unfinished pages · Credits refunded')
+        if refund:
+            value['paidBalance']=purchased_available(value)+min(refund,reservation.get('paidUsed',0))
+            entry(value,refund,'Unfinished pages · Credits refunded')
         atomic_json(path(),value)
 
 
@@ -113,6 +133,7 @@ def apply_purchase(order_id,target,label):
         seen=order_id in purchases;previous=purchases.get(order_id,0)
         if previous==target:return
         delta=target-previous
+        value['paidBalance']=max(0,purchased_available(value)+delta)
         entry(value,delta,label+(' · Refund / dispute adjustment' if delta<0 else ' · Credits restored' if seen else ''))
         purchases[order_id]=target
         atomic_json(path(),value)

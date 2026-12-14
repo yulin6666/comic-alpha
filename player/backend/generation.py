@@ -16,7 +16,7 @@ import provider
 import naming
 import account
 import limits
-from tenancy import hosted, visitor, visitors
+from tenancy import hosted, visitor, visitors, OWNER
 from hosted_settings import image_settings
 from paths import data_root, generated_image_path
 from storage import LOCK, load, folder, now, listing, safe_file, save_production, photo_bytes
@@ -206,27 +206,42 @@ def start(identity, body, photo_files=None):
         job={'id':uuid.uuid4().hex,'status':'queued','pages':indices,'completed':0,'total':len(indices),'error':None,'startedAt':now()}
         if hosted():job.update(photoConsentVersion='v1',photoConsentAt=now())
         charged=manifest.get('creditMode') in {'local-demo','hosted-beta'}
-        if charged:account.reserve(job['id'],identity,len(indices),manifest['title'])
-        manifest['job']=job
-        manifest['status']='queued'
-        # Only non-secret settings are retained for reproducibility.
-        manifest['settings']={key:settings[key] for key in ('provider','model','size','quality')}
+        previous=(manifest.get('job'),manifest['status'],manifest.get('settings'))
+        admitted=False
         try:
-            if hosted():limits.admit(job['id'],len(indices))
+            if hosted():
+                credits=account.get()
+                paid=limits.admit(job['id'],len(indices),owner=OWNER.get(),cost=len(indices)*account.PRICE,
+                                  balance=credits['balance'],purchased=account.purchased_available(credits))
+                admitted=True
+            else:
+                paid=None
+            if charged:account.reserve(job['id'],identity,len(indices),manifest['title'],paid_credits=paid)
+            manifest['job']=job
+            manifest['status']='queued'
+            # Only non-secret settings are retained for reproducibility.
+            manifest['settings']={key:settings[key] for key in ('provider','model','size','quality')}
             save(manifest)
-            EXECUTOR.submit(copy_context().run,run,identity,job['id'],settings)
+            try:
+                EXECUTOR.submit(copy_context().run,run,identity,job['id'],settings)
+            except Exception:
+                manifest.update(zip(('job','status','settings'),previous))
+                save(manifest)
+                raise
         except Exception:
             if charged:account.settle(job['id'],0)
-            if hosted():limits.finish(job['id'])
+            if admitted:limits.finish(job['id'],undo=True)
             raise
     return manifest
 
 
 def run(identity,job_id,settings):
     started=time.monotonic()
+    completed=0
     try:
         with LOCK:
             manifest=load('productions',identity)
+            if hosted():limits.mark_running(job_id)
             manifest['status']='generating'
             manifest['job']['status']='generating'
             save(manifest)
@@ -257,6 +272,7 @@ def run(identity,job_id,settings):
                 page['current']=len(page['versions'])-1
                 manifest['job']['completed']+=1
                 save(manifest)
+                completed=manifest['job']['completed']
         with LOCK:
             manifest=load('productions',identity)
             manifest['status']='completed' if len(manifest['pages'])==len(manifest['source']['pages']) else 'partial'
@@ -284,4 +300,4 @@ def run(identity,job_id,settings):
             logging.getLogger(__name__).warning('Generation failed job=%s code=%s type=%s elapsed=%.2fs',job_id,code,type(error).__name__,elapsed)
     finally:
         settings.pop('_character_photos',None)
-        if hosted():limits.finish(job_id)
+        if hosted():limits.finish(job_id,completed)

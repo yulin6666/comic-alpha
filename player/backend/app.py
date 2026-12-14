@@ -115,6 +115,11 @@ def create_app():
     def health():
         return jsonify(status='ok',app='PanelPlay Player')
 
+    @app.get('/api/ops/summary')
+    def operator_summary():
+        from ops_summary import summary
+        return jsonify(summary())
+
     @app.get('/api/config')
     def config():
         return jsonify(auth.status() | {'hosted':hosted(),'generationReady':bool(image_settings()['apiKey'])} | google_login.public_config())

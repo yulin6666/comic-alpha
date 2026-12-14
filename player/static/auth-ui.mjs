@@ -1,3 +1,4 @@
+import {requestVerification} from './email-verification.mjs';
 const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const googleMark='<svg class="google-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.73-.06-1.42-.19-2.09H12v3.96h5.92a5.07 5.07 0 0 1-2.2 3.32v2.76h3.56c2.08-1.92 3.28-4.74 3.28-7.95Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.76c-.98.66-2.24 1.06-3.72 1.06-2.87 0-5.3-1.94-6.17-4.54H2.15v2.84A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.83 14.1A6.6 6.6 0 0 1 5.48 12c0-.73.13-1.43.35-2.1V7.06H2.15A11 11 0 0 0 1 12c0 1.78.43 3.45 1.15 4.94l3.68-2.84Z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.85 6.06L5.83 9.9C6.7 7.3 9.13 5.38 12 5.38Z"/></svg>';
 export function googleButton(enabled,label='Continue with Google',id='google-login'){
@@ -28,6 +29,7 @@ export function authView(ctx,mode){
    if(result.needsAccount){notify('Your workspace is restored. Create an account to secure it.');location.hash='#signup';return;}
    Object.assign(state,result);await refreshAccount();
    let next='#works';try{next=sessionStorage.getItem('panelplay:after-login')||next;sessionStorage.removeItem('panelplay:after-login');}catch{}
+   if(signup&&state.user?.emailVerificationRequired){requestVerification(state,next,true);return;}
    location.hash=/^#(cast(?:\/[a-z0-9-]+)?|works|work\/[a-zA-Z0-9_-]+|coins|profile)$/.test(next)?next:'#works';
   }catch(err){if(token===state.route){error.textContent=err.message;error.hidden=false;}}
   finally{button.disabled=false;button.removeAttribute('aria-busy');}

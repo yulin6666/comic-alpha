@@ -57,6 +57,7 @@ def validate():
         raise ValueError('Invalid hosted image size or quality')
     welcome_credits()
     integer('PANELPLAY_DAILY_PAGE_LIMIT', 30, 1, 10000)
+    integer('PANELPLAY_FREE_DAILY_PAGE_LIMIT', 6, 0, 10000)
     integer('PANELPLAY_MAX_PENDING_JOBS', 8, 1, 100)
     mount = os.getenv('RAILWAY_VOLUME_MOUNT_PATH')
     if os.getenv('RAILWAY_ENVIRONMENT_ID') and (not mount or data_root() != Path(mount).resolve()):
