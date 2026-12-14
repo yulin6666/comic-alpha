@@ -33,7 +33,7 @@ class PhotoRequest(Request):
 
     @property
     def max_content_length(self):
-        if hosted() and self.path=='/api/privacy/report':return 8192
+        if hosted() and self.path in {'/api/privacy/report','/api/feedback'}:return 8192
         return 26*1024*1024 if self._private_photo_upload() else super().max_content_length
 
     @property
@@ -74,6 +74,8 @@ def create_app():
                 return jsonify(error='This request origin is not allowed.'),403
 
     auth.install(app)
+    import feedback
+    feedback.install(app)
 
     @app.after_request
     def headers(response):

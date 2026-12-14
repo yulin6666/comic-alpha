@@ -3,7 +3,7 @@
 <div class="admin-dashboard" lang="zh-CN">
   <p class="hint">更新于 {{ d.at }} UTC · 按 UTC 自然日统计，近 7 天包含今天。</p>
   <div class="admin-metrics">
-    <div><span>注册账号</span><strong>{{ d.counts.total }}</strong><small>{{ d.counts.verified }} 已验证邮箱</small></div>
+    <div><span>注册账号</span><strong>{{ d.counts.total }}</strong><small>{{ d.counts.verified }} 已验证邮箱</small><a href="/admin/users">用户目录 →</a></div>
     <div><span>今日新注册</span><strong>{{ d.counts.today }}</strong><small>近 7 天 {{ d.counts.week }} 个</small></div>
     <div><span>今日提交页数</span><strong>{{ d.usage.days[0].submittedPages if d.usage else '—' }}</strong><small>{% if d.usage %}上限 {{ d.usage.total }} 页 · {{ d.usage.pending }} 个未完成任务{% else %}生成数据不可用{% endif %}</small></div>
     <div><span>累计成交总额 · USD</span><strong>{{ usd(d.sales.periods[-1].gross) if d.sales else '—' }}</strong><small>{% if d.sales %}{{ d.sales.periods[-1].purchases }} 笔 · 未扣退款和费用{% else %}订单数据不可用{% endif %}</small></div>
@@ -45,7 +45,7 @@
     <h2>最近注册（最多 8 个）</h2>
     <div class="table-scroll"><table>
       <thead><tr><th>注册时间</th><th>工作区前缀</th><th>验证方式</th><th>作品数</th><th>积分余额</th></tr></thead>
-      <tbody>{% for u in d.users %}<tr><td>{{ u.created }}</td><td>{{ u.workspace }}</td><td>{{ u.channel }}</td><td>{{ u.works }}</td><td>{{ u.balance }}</td></tr>{% else %}<tr><td colspan="5">暂无注册账号</td></tr>{% endfor %}</tbody>
+      <tbody>{% for u in d.users %}<tr><td>{{ u.created }}</td><td><a href="{{ url_for('admin_user_detail', identity=u.identity) }}">{{ u.workspace }} · 查看</a></td><td>{{ u.channel }}</td><td>{{ u.works }}</td><td>{{ u.balance }}</td></tr>{% else %}<tr><td colspan="5">暂无注册账号</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
 </div>

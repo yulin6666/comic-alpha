@@ -1,0 +1,10 @@
+.admin-users{font-variant-numeric:tabular-nums}
+.admin-users p{line-height:1.65;color:var(--muted);font-size:14px}
+.admin-users bdi{overflow-wrap:anywhere}
+.admin-users td a,.admin-users [role=alert]{color:var(--gold)}
+.admin-users td a{text-decoration:underline;text-underline-offset:3px}
+.admin-users th,.admin-users td:not(:first-child){white-space:nowrap}
+.admin-users td:first-child{min-width:12rem}
+.admin-users .field{min-width:0;max-width:26rem}
+.admin-users .field input{width:100%;min-width:0}
+.admin-users .admin-pagination{margin-top:18px}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PanelPlay · 用户详情</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/hosting.css">
+  <link rel="stylesheet" href="/static/admin-users.css">
+</head>
+<body>
+<main class="admin-page admin-users">
+  <div class="page-heading">
+    <h1>用户详情</h1>
+    <a class="btn" href="/admin/users">用户目录</a>
+    <a class="btn" href="/admin/live">实时看板</a>
+  </div>
+  <section class="panel">
+    <h2><bdi>{{ user.email }}</bdi></h2>
+    <p>验证方式：{{ user.channel }} · 注册于 {{ user.created }} UTC · 工作区前缀 {{ user.workspace }}</p>
+  </section>
+  {% set s = user.saved %}
+  <div class="admin-metrics">
+    <div><span>现存作品</span><strong>{{ s.works if s else '—' }}</strong><small>含未完成作品</small></div>
+    <div><span>已生成页数</span><strong>{{ s.pages if s else '—' }}</strong><small>同一作品同一页只计一次</small></div>
+    <div><span>生成版本数</span><strong>{{ s.versions if s else '—' }}</strong><small>含同页重新生成的版本</small></div>
+    <div><span>积分余额</span><strong>{{ user.balance }}</strong><small>含赠送和购买的可用积分</small></div>
+  </div>
+  <section class="panel">
+    <h2>生成统计范围</h2>
+    {% if not s %}<p role="alert">记录不可用或超出扫描上限，无法统计生成量。</p>
+    {% elif s.skipped %}<p role="alert">有 {{ s.skipped }} 部作品的记录无法读取，已计入作品数，但不计入页数和版本数。</p>{% endif %}
+    <p>只统计当前绑定工作区中保留的作品记录，不含已删除的作品或版本，也不计失败尝试。恢复工作区后可能包含注册前的记录。这里不是账号的历史总生成量。</p>
+  </section>
+  <section class="panel">
+    <h2>购买情况 · USD</h2>
+    {% if user.sales %}
+      {% set p = user.sales %}
+      <p>正式订单 {{ p.orders }} 笔，成交 {{ p.purchases }} 笔，成交总额 <strong>${{ "{:,}.{:02d}".format(p.gross // 100, p.gross % 100) }}</strong>。</p>
+      <p>退款（含部分退款）{{ p.refunds }} 笔，争议 {{ p.disputes }} 笔。成交总额包含后续退款及争议订单，未扣费用，不等于到账金额。</p>
+      {% if user.incomplete %}<p role="alert">部分订单记录无法核对，统计可能不完整。</p>{% endif %}
+    {% else %}<p role="alert">订单记录超出扫描上限，暂时无法统计。</p>{% endif %}
+  </section>
+</main>
+</body>
+</html>

@@ -143,6 +143,24 @@ def install(app):
         import admin_dashboard
         return render_template('admin_live.html', dashboard=admin_dashboard.overview())
 
+    @app.route('/admin/users', methods=['GET', 'POST'])
+    def admin_users():
+        import admin_dashboard
+        query = request.form.get('q', '').strip()
+        page = request.form.get('page', 1, type=int)
+        if len(query) > 254 or page < 1:
+            abort(400)
+        return render_template('admin_users.html', csrf=csrf_token(),
+                               directory=admin_dashboard.directory(query, page))
+
+    @app.get('/admin/users/<identity>')
+    def admin_user_detail(identity):
+        import admin_dashboard
+        detail = admin_dashboard.account_detail(identity)
+        if detail is None:
+            abort(404)
+        return render_template('admin_user_detail.html', user=detail)
+
     @app.get('/admin/dashboard')
     def admin_dashboard_fragment():
         import admin_dashboard

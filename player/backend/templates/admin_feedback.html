@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PanelPlay · 用户反馈</title>
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/hosting.css">
+</head>
+<body><main class="admin-page">
+<div class="page-heading"><div><h1>用户反馈</h1><p>{{ pending }} 条待处理。反馈仅管理员可见，不会自动给用户发邮件。</p></div>
+<a class="btn" href="/admin/live">返回实时看板</a></div>
+<nav class="admin-feedback-nav" aria-label="按处理状态筛选">
+  <a class="btn{% if status == 'pending' %} primary{% endif %}" {% if status == 'pending' %}aria-current="page"{% endif %} href="/admin/feedback">待处理</a>
+  <a class="btn{% if status == 'reviewed' %} primary{% endif %}" {% if status == 'reviewed' %}aria-current="page"{% endif %} href="/admin/feedback?status=reviewed">已处理</a>
+  <a class="btn" href="/admin/feedback?status={{ status }}&amp;page={{ page }}">刷新</a>
+</nav>
+{% for item in items %}
+<details class="panel admin-feedback-item">
+  <summary><strong>{{ labels.get(item.category, '其他') }}</strong> · {{ fmt(item.created) }} · {{ item.email }}</summary>
+  <p class="admin-feedback-content">{{ item.details }}</p>
+  <p><a href="/admin/users/{{ item.user_id }}">查看此账号</a></p>
+  {% if item.reviewed %}<p class="hint">已标记处理 · {{ fmt(item.reviewed) }}</p>
+  {% else %}<form method="post" action="/admin/feedback/{{ item.id }}/review">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit">标记已处理</button>
+  </form>{% endif %}
+</details>
+{% else %}<p class="panel">{% if status == 'pending' %}暂无待处理反馈。{% else %}暂无已处理反馈。{% endif %}</p>{% endfor %}
+{% if page > 1 or more %}<nav class="admin-feedback-nav" aria-label="反馈分页">
+  {% if page > 1 %}<a class="btn" href="/admin/feedback?status={{ status }}&amp;page={{ page - 1 }}">上一页</a>{% endif %}
+  <span>第 {{ page }} 页</span>
+  {% if more %}<a class="btn" href="/admin/feedback?status={{ status }}&amp;page={{ page + 1 }}">下一页</a>{% endif %}
+</nav>{% endif %}
+</main></body></html>

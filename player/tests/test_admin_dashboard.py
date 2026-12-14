@@ -140,3 +140,67 @@ class AdminDashboardTests(unittest.TestCase):
         self.assertNotIn('<form', after.text)
         self.assertNotIn('csrf', after.text)
         self.assertIn('Previous upload', self.admin.get('/admin').text)
+
+    def test_directory_search_is_admin_only_post_paginated_and_private(self):
+        with auth.database() as db:
+            db.executemany('INSERT INTO users VALUES (?,?,?,?,?)', [
+                (f'{i:032x}', f'person{i:02}@example.test', 'password-hash', f'{i:032x}', 1700000000+i)
+                for i in range(26)])
+        anon = self.app.test_client()
+        directory = '/admin/users'
+        detail = directory + '/' + f'{25:032x}'
+        for path in (directory,detail):
+            self.assertEqual(anon.get(path).location, '/admin/login')
+        live = self.admin.get('/admin/live').text
+        self.assertIn(detail,live)
+        self.assertIn('用户目录',live)
+        self.assertNotIn('@example.test',live)
+        fragment = self.admin.get('/admin/dashboard',headers={'X-Admin-Dashboard':'1'})
+        self.assertNotIn('@example.test',fragment.text)
+        first = self.admin.get(directory)
+        self.assertIn('no-store',first.headers['Cache-Control'])
+        self.assertIn('person25@example.test',first.text)
+        self.assertNotIn('person00@example.test',first.text)
+        self.assertEqual(self.admin.post(directory,data={'q':'person25'}).status_code,403)
+        csrf = re.search('name="csrf" value="([^"]+)"',first.text)[1]
+        second = self.admin.post(directory,data={'page':2,'csrf':csrf,'q':'EXAMPLE.TEST'})
+        self.assertIn('person00@example.test',second.text)
+        self.assertNotIn('person25@example.test',second.text)
+        result = self.admin.post(directory,data={'csrf':csrf,'q':'PERSON25@'})
+        self.assertIn('person25@example.test',result.text)
+        self.assertNotIn('person24@example.test',result.text)
+        self.assertNotRegex(result.text, r'href="[^"]*@')
+        self.assertNotIn('password-hash',result.text)
+        self.assertEqual(self.admin.get(directory + '/' + 'a'*32).status_code,404)
+
+    def test_account_uses_linked_workspace_counts_only_saved_versions_and_escapes_email(self):
+        with auth.database() as db:
+            db.execute('INSERT INTO users VALUES (?,?,?,?,?)',
+                       ('a'*32,'<b>@example.test','private-hash','b'*32,1700000000))
+            db.execute('INSERT INTO verified_emails VALUES (?,?,?)',
+                       ('a'*32,'<b>@example.test',1700000001))
+        space = self.root / 'visitors' / ('b'*32)
+        space.mkdir(parents=True)
+        (space / 'player-account.json').write_text(json.dumps(dict(balance=123, recoveryHash='private-key')))
+        def save(owner, key, pages):
+            folder = self.root / 'visitors' / (owner*32) / 'productions' / ('pc_'+key*24)
+            folder.mkdir(parents=True)
+            (folder / 'manifest.json').write_text(json.dumps(dict(id=folder.name, pages=pages,
+                                                                  title='private-story')))
+        page = dict(versions=[dict(file='private-photo.png')])
+        save('b','1',{'0':page,'1':dict(versions=page['versions']*3),'2':dict(versions=[])})
+        save('b','2',{'0':page})
+        save('b','3',{})
+        save('b','4',None)
+        save('a','5',{'0':page})
+        self.order('c')
+        self.order('d',owner='a'*32,amount=1999)
+        result = self.admin.get('/admin/users/' + 'a'*32)
+        self.assertEqual(result.status_code,200)
+        self.assertIn('no-store',result.headers['Cache-Control'])
+        for text in ['&lt;b&gt;@example.test','验证方式：邮箱','现存作品</span><strong>4',
+                     '已生成页数</span><strong>3','生成版本数</span><strong>5',
+                     '积分余额</span><strong>123','有 1 部作品','不含已删除','$4.99']:
+            self.assertIn(text,result.text)
+        for private in ['<b>@example.test', 'private-', 'checkout', '$19.99','/files/','<form']:
+            self.assertNotIn(private,result.text)

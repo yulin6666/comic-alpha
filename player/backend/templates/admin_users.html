@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PanelPlay · 用户目录</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/hosting.css">
+  <link rel="stylesheet" href="/static/admin-users.css">
+</head>
+<body>
+<main class="admin-page admin-users">
+  <div class="page-heading">
+    <h1>用户目录</h1>
+    <a class="btn" href="/admin/live">返回实时看板</a>
+  </div>
+  <section class="panel">
+    <form method="post" action="/admin/users" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field">邮箱或工作区前缀
+        <input type="search" name="q" maxlength="254" value="{{ directory.query }}" placeholder="输入完整邮箱或部分字符">
+      </label>
+      <button class="btn primary" type="submit">搜索</button>
+      <a class="btn" href="/admin/users">清空</a>
+    </form>
+    <p>共 {{ directory.count }} 个账号，按注册时间倒序。点击邮箱查看生成和购买情况。</p>
+    <div class="table-scroll"><table>
+      <thead><tr><th>邮箱</th><th>验证方式</th><th>注册时间 (UTC)</th><th>工作区前缀</th></tr></thead>
+      <tbody>{% for u in directory.users %}
+        <tr>
+          <td><a href="{{ url_for('admin_user_detail', identity=u.id) }}"><bdi>{{ u.email }}</bdi></a></td>
+          <td>{{ u.channel }}</td><td>{{ u.created }}</td><td>{{ u.workspace }}</td>
+        </tr>
+      {% else %}<tr><td colspan="4">未找到账号</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <form method="post" action="/admin/users" class="admin-pagination">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="q" value="{{ directory.query }}">
+      {% if directory.page > 1 %}<button class="btn" name="page" value="{{ directory.page - 1 }}">上一页</button>{% endif %}
+      <span>第 {{ directory.page }} / {{ directory.pages }} 页</span>
+      {% if directory.page < directory.pages %}<button class="btn" name="page" value="{{ directory.page + 1 }}">下一页</button>{% endif %}
+    </form>
+  </section>
+</main>
+</body>
+</html>
