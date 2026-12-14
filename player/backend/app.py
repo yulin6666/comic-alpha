@@ -18,6 +18,7 @@ import scenarios
 import reading
 import account
 import featured
+import opening_lettering
 import presentation
 import naming
 import payments
@@ -177,9 +178,21 @@ def create_app():
     def episode():
         return jsonify(featured.public_episode())
 
+    def public_opening_image(identity,story_id=None):
+        result=featured.image(identity,story_id,lettered=True)
+        if isinstance(result,bytes):
+            encoded=request.accept_encodings['gzip']>0
+            if encoded:result=opening_lettering.compressed(result)
+            response=send_file(io.BytesIO(result),mimetype='image/svg+xml',conditional=False,
+                               download_name='opening.svg')
+            response.vary.add('Accept-Encoding')
+            if encoded:response.headers['Content-Encoding']='gzip'
+            return response
+        return send_file(result,conditional=True)
+
     @app.get('/api/episode/pages/<identity>/image')
     def episode_image(identity):
-        return send_file(featured.image(identity),conditional=True)
+        return public_opening_image(identity)
 
     @app.post('/api/episode/cast')
     def episode_cast():
@@ -196,7 +209,7 @@ def create_app():
 
     @app.get('/api/stories/<story_id>/pages/<identity>/image')
     def story_opening_image(story_id,identity):
-        return send_file(featured.image(identity,story_id),conditional=True)
+        return public_opening_image(identity,story_id)
 
     @app.post('/api/stories/<story_id>/cast')
     def story_cast(story_id):

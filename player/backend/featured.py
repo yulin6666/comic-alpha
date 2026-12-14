@@ -11,6 +11,7 @@ from paths import data_root
 from tenancy import hosted
 import presentation
 import naming
+import opening_lettering
 from story_details import introduction, STORIES, GROUPS
 
 EPISODE_ID='rain'
@@ -102,6 +103,7 @@ def public_episode(identity=None):
     choices=copy.deepcopy(graph['nodes'][start]['choices']) if graph else ([{'id':'A','text':'Continue the Story','targetPageId':ids[1]}] if len(ids)>1 else [])
     cast=characters(source)
     intro=introduction(source['title'])
+    lettered=opening_lettering.edition(source,start)
     return {'id':slug,'title':presentation.title(source['title']),'episodeNumber':1,
             'description':intro['teaser'] if intro else 'A rainy reunion. One devastating text. This time, you decide how the past ends.',
             'introduction':introduction(source['title']),
@@ -109,16 +111,19 @@ def public_episode(identity=None):
             'startPageId':start,'choices':choices,
             'pages':[{'id':start,'title':'The Opening',
                       'imageUrl':f'/api/stories/{slug}/pages/{start}/image' if slug in STORIES else f'/api/episode/pages/{start}/image'}],
-            'characters':{role:{**value,'name':presentation.label(value['name'])} for role,value in cast.items()}}
+            'characters':{role:{**value,'name':presentation.label(value['name'])} for role,value in cast.items()},
+            **({'openingDialogue':opening_lettering.transcript(lettered)} if lettered else {})}
 
 
-def image(identity,story=None):
+def image(identity,story=None,*,lettered=False):
     source=book(story);ids=page_ids(source)
     start=source.get('interaction',{}).get('startPageId',ids[0])
     if identity!=start:abort(404)
     filename=source.get('originals',{}).get(str(ids.index(identity)))
     if not filename:raise FileNotFoundError('This page is being prepared. Please come back soon.')
-    return storage.safe_file('storyboards',source['id'],filename)
+    original=storage.safe_file('storyboards',source['id'],filename)
+    edition=opening_lettering.edition(source,identity) if lettered else None
+    return (opening_lettering.render(source,original) if edition else None) or original
 
 
 def cast(form,files,story=None):
