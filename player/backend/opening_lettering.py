@@ -14,9 +14,20 @@ from pathlib import Path
 BOOKS = json.loads(Path(__file__).with_name('opening_lettering.json').read_text(encoding='utf-8'))
 
 
-def edition(source, page_id):
-    value = BOOKS.get(source['id'])
-    return value if value and value['pageId'] == page_id else None
+def script_digest(page):
+    texts = [panel['text'] for row in page['rows'] for panel in row['panels']]
+    return hashlib.sha256(json.dumps(texts, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+
+
+def edition(source, page_id, slug):
+    # Studio and the importer derive different snapshot IDs even for the same
+    # artwork and exact script. Bind to the latter, not an environment-local ID.
+    value = BOOKS.get(slug)
+    if value and value['pageId'] == page_id:
+        page = next((page for page in source['pages'] if page.get('id') == page_id), None)
+        if page and script_digest(page) == value['scriptSha256']:
+            return value
+    return None
 
 
 def transcript(value):
@@ -25,11 +36,11 @@ def transcript(value):
 
 
 @lru_cache(maxsize=5)
-def _render(snapshot, filename, mtime_ns, size):
+def _render(slug, filename, mtime_ns, size):
     # The stamp is part of the cache key. Always check the full hash when loading
     # new asset bytes; never mix lettering made for one artwork with another.
     source = filename.read_bytes()
-    value = BOOKS[snapshot]
+    value = BOOKS[slug]
     if hashlib.sha256(source).hexdigest() != value['artSha256']:
         return None
 
@@ -76,9 +87,9 @@ def _render(snapshot, filename, mtime_ns, size):
             + ''.join(markup) + '</svg>').encode('utf-8')
 
 
-def render(source, original):
+def render(value, original):
     info = original.stat()
-    return _render(source['id'], original, info.st_mtime_ns, info.st_size)
+    return _render(value['slug'], original, info.st_mtime_ns, info.st_size)
 
 
 @lru_cache(maxsize=5)

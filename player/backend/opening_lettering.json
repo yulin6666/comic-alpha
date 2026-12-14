@@ -1,5 +1,5 @@
 {
-  "sb_4d4f580aaf4b37f03dffd745": {
+  "graduation-night": {
     "slug": "graduation-night",
     "pageId": "P01",
     "size": [
@@ -15,6 +15,7 @@
       1536
     ],
     "artSha256": "abb9df5858b9232fabbd26be895b78f2586e5da58d4f563662bcb026a4dc4a0f",
+    "scriptSha256": "c4d47288a3e8da6a83eda72b889c2e2b454dd91f51e11ddad6daf57160292d2b",
     "panels": [
       [
         {
@@ -97,7 +98,7 @@
       ]
     ]
   },
-  "sb_962164c11ccaf0bccf7d7d2b": {
+  "birthday-mic": {
     "slug": "birthday-mic",
     "pageId": "P01",
     "size": [
@@ -113,6 +114,7 @@
       1536
     ],
     "artSha256": "954af18381d327dd224fc02969213badf22ec5ea780c665d47b1d3fc964d76ca",
+    "scriptSha256": "e4b0d86a1327a64e716ba911da93c01b92b9a83764d0755a2e006fab9889dbcb",
     "panels": [
       [
         {
@@ -194,7 +196,7 @@
       ]
     ]
   },
-  "sb_05d6edfbe3dd0d14175a42b5": {
+  "birthday-card": {
     "slug": "birthday-card",
     "pageId": "P01",
     "size": [
@@ -210,6 +212,7 @@
       1536
     ],
     "artSha256": "41b1dd841097eef4da1b4a79bde7fefbe63330973ba29cadc06fff4da95b5064",
+    "scriptSha256": "a9f5fa6fcb1713f2834a9f34c70831b1ac00fbfb84a9d575aaae497cfa40ad93",
     "panels": [
       [
         {
@@ -279,7 +282,7 @@
       ]
     ]
   },
-  "sb_acc19085af0834450484a2fa": {
+  "promotion-dinner": {
     "slug": "promotion-dinner",
     "pageId": "P01",
     "size": [
@@ -295,6 +298,7 @@
       1536
     ],
     "artSha256": "4b5c613fafd88846e4bc1a5e02b872bf554a84ff6a2d99e5f50511815c808f90",
+    "scriptSha256": "85f630abc60eb3524b85cc3a68da481c1536e0fde2e6adf329df9e0390650ec9",
     "panels": [
       [
         {
@@ -373,7 +377,7 @@
       ]
     ]
   },
-  "sb_65b1f5c540de793d443c8e31": {
+  "private-promise": {
     "slug": "private-promise",
     "pageId": "P01",
     "size": [
@@ -389,6 +393,7 @@
       1536
     ],
     "artSha256": "b820aca0959a7aaa5104a2725531826bef26b1688fe139892d70eceb8f182e0c",
+    "scriptSha256": "a85d1fed358528e682e2e01b04ad2646401e40ba8ee74644788f831c36b53599",
     "panels": [
       [
         {
@@ -493,7 +498,7 @@
       ]
     ]
   },
-  "sb_00236bac9f791cd050b033b6": {
+  "my-mother-too": {
     "slug": "my-mother-too",
     "pageId": "P01",
     "size": [
@@ -509,6 +514,7 @@
       1536
     ],
     "artSha256": "f300e78725bb27b279a95075eb645202aefe2d90fcb88cdcbdc411ed815f3a9b",
+    "scriptSha256": "04f94101de1e641c60bff47fcb8107c9fcc4b3324b61b0c9665ef11792e63130",
     "panels": [
       [
         {
@@ -588,7 +594,7 @@
       ]
     ]
   },
-  "sb_4d18722052e04be4b1b922b1": {
+  "cooking-for-her": {
     "slug": "cooking-for-her",
     "pageId": "P01",
     "size": [
@@ -604,6 +610,7 @@
       1536
     ],
     "artSha256": "2c680107d30a3c04c5583fd528e8810844e780eebce96a46aa8131a9382a4ff0",
+    "scriptSha256": "6685e9c7b55c00401eb13cec5e0df09ac2d3a04d66c983050288c2933dd7d097",
     "panels": [
       [
         {
@@ -694,7 +701,7 @@
       ]
     ]
   },
-  "sb_99f1cdf04f907e53ded78abe": {
+  "shared-parenting": {
     "slug": "shared-parenting",
     "pageId": "P01",
     "size": [
@@ -710,6 +717,7 @@
       1536
     ],
     "artSha256": "7fdcd4e11b1a2f7222e5233e2096f45509dc9caa82b6e0bfdac3e5caeb630b31",
+    "scriptSha256": "065d16e83195fd43e9ddfe1176b17a2c9cc94626a5788460b46da9b7991338b5",
     "panels": [
       [
         {
@@ -815,7 +823,7 @@
       ]
     ]
   },
-  "sb_e2d67ef714377ef189936030": {
+  "stolen-credit": {
     "slug": "stolen-credit",
     "pageId": "P01",
     "size": [
@@ -831,6 +839,7 @@
       1536
     ],
     "artSha256": "e0327650b1a2e7b57591f3c0697ecb04f63497153aa434aefe2419305f9c5957",
+    "scriptSha256": "8a3dda8d36f7c1ea681a0e2d8cbc4b34cdd0cc0e6e45a5fc6903aae7db451571",
     "panels": [
       [
         {
@@ -930,7 +939,7 @@
       ]
     ]
   },
-  "sb_93dcdd4deb87ba4ea941e331": {
+  "grocery-audit": {
     "slug": "grocery-audit",
     "pageId": "P01",
     "size": [
@@ -946,6 +955,7 @@
       1536
     ],
     "artSha256": "2a9919f5b2438f8ff93c50fbb3936ee6b08bf771f3b6794f55a3e1a54fc41047",
+    "scriptSha256": "d532a18a94a50fa29e6671269b910bb3fe87a21efb78fe3566437e2abf39c49b",
     "panels": [
       [
         {
@@ -1036,7 +1046,7 @@
       ]
     ]
   },
-  "sb_30116d6eef35059fbea1a1ac": {
+  "eighteen-days": {
     "slug": "eighteen-days",
     "pageId": "P01",
     "size": [
@@ -1052,6 +1062,7 @@
       1536
     ],
     "artSha256": "9545ca5e5cbd5e20a8dc04f56d9c653d8c9112ec0fc364211e5f1da1e755808f",
+    "scriptSha256": "cf240256dab2fa152669738f70b9acefff23080aca1b8caf1316257eded1d926",
     "panels": [
       [
         {
@@ -1147,7 +1158,7 @@
       ]
     ]
   },
-  "sb_eca45585d5a37f9814f12a37": {
+  "cheating-fiance": {
     "slug": "cheating-fiance",
     "pageId": "P01",
     "size": [
@@ -1163,6 +1174,7 @@
       1536
     ],
     "artSha256": "bd8287621bff085b87c8e19d285691e1736a3415e84e46aeeaa6ffb7a7d40ea6",
+    "scriptSha256": "f2c1bc7c1dd9e95a1aecc724fa5a3534ca8231d0ceb2837d3c1d9cacea105f12",
     "panels": [
       [
         {
@@ -1254,7 +1266,7 @@
       ]
     ]
   },
-  "sb_99bef66c71055d11431cd52e": {
+  "controlling-husband": {
     "slug": "controlling-husband",
     "pageId": "P01",
     "size": [
@@ -1270,6 +1282,7 @@
       1536
     ],
     "artSha256": "a84f38b32f42c93c19afcd7b6426428efedbb337fa2bd992e0915c61ac9d48e9",
+    "scriptSha256": "fe02bb2b3ddae2af63a235e7aeee1ea2835aaefd4478ab9fae843a9998676008",
     "panels": [
       [
         {
@@ -1352,7 +1365,7 @@
       ]
     ]
   },
-  "sb_4fe2a150a2b9138e599027ab": {
+  "cheap-ex": {
     "slug": "cheap-ex",
     "pageId": "P01",
     "size": [
@@ -1368,6 +1381,7 @@
       1536
     ],
     "artSha256": "7f95864e7d1f02b085d6c844d8b5fe4414173e0f2747f3cd554d2fe68d69a708",
+    "scriptSha256": "4cd8ebb68ab318eed66190de7e0fcd8831738f34464fb59620e262afd939a51b",
     "panels": [
       [
         {
@@ -1429,7 +1443,7 @@
       ]
     ]
   },
-  "sb_ba87cb40ebdea529c4ad7662": {
+  "crashed-car": {
     "slug": "crashed-car",
     "pageId": "P01",
     "size": [
@@ -1445,6 +1459,7 @@
       1536
     ],
     "artSha256": "ef1fd57290f2867121f24754573cdd905fbd010518f1c710b322de5dd532990a",
+    "scriptSha256": "91e8c0aa75ad635be801a5c542a9e54ea151625a0a7b8f339c20eafbc6decaa0",
     "panels": [
       [
         {

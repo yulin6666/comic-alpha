@@ -33,21 +33,26 @@ class OpeningLetteringTests(unittest.TestCase):
         stream = io.BytesIO()
         Image.new('RGB',(128,128),'purple').save(stream,format='PNG')
         original = stream.getvalue()
-        source = {'id': 'fixture'}
+        page = {'id':'P01','rows':[{'panels':[{'text':'One > two'}, {'text':'Already present'}]}]}
+        source = {'id':'local-author-id','pages':[page]}
         data = {
-            'pageId': 'P01',
+            'slug': 'fixture', 'pageId': 'P01',
+            'scriptSha256': lettering.script_digest(page),
             'size': [128,128],
             'edges': [0,63,128],
             'artSha256': hashlib.sha256(original).hexdigest(),
             'panels': [[{'speaker': 'A & B', 'text': 'One > two', 'kind':'speech','lines':['One > two']}],
                        [{'speaker':'Narrator','text':'Already present','kind':'caption','lines':['Already present'],'typeset':False}]],
         }
-        with tempfile.TemporaryDirectory() as directory, patch.dict(lettering.BOOKS, {source['id']:data}):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(lettering.BOOKS, {data['slug']:data}):
             path = Path(directory)/'original.png'
             path.write_bytes(original)
-            self.assertIsNone(lettering.edition(source,'P02-A'))
-            self.assertEqual(lettering.edition(source,'P01'),data)
-            svg = lettering.render(source,path)
+            self.assertIsNone(lettering.edition(source,'P02-A','fixture'))
+            self.assertEqual(lettering.edition(source,'P01','fixture'),data)
+            self.assertEqual(lettering.edition({**source,'id':'imported-id'},'P01','fixture'),data)
+            mismatch={**source,'pages':[{'id':'P01','rows':[{'panels':[{'text':'different dialogue'}]}]}]}
+            self.assertIsNone(lettering.edition(mismatch,'P01','fixture'))
+            svg = lettering.render(data,path)
             self.assertEqual(path.read_bytes(), original)
             node = ElementTree.fromstring(svg)
             image = node.find('.//{*}image')
@@ -56,4 +61,4 @@ class OpeningLetteringTests(unittest.TestCase):
             self.assertNotIn('Already present', ''.join(node.itertext()))
             self.assertEqual(lettering.transcript(data)[1][0]['text'],'Already present')
             path.write_bytes(b'unexpected asset')
-            self.assertIsNone(lettering.render(source,path))
+            self.assertIsNone(lettering.render(data,path))

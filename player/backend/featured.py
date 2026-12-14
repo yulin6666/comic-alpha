@@ -103,7 +103,7 @@ def public_episode(identity=None):
     choices=copy.deepcopy(graph['nodes'][start]['choices']) if graph else ([{'id':'A','text':'Continue the Story','targetPageId':ids[1]}] if len(ids)>1 else [])
     cast=characters(source)
     intro=introduction(source['title'])
-    lettered=opening_lettering.edition(source,start)
+    lettered=opening_lettering.edition(source,start,slug)
     return {'id':slug,'title':presentation.title(source['title']),'episodeNumber':1,
             'description':intro['teaser'] if intro else 'A rainy reunion. One devastating text. This time, you decide how the past ends.',
             'introduction':introduction(source['title']),
@@ -122,8 +122,8 @@ def image(identity,story=None,*,lettered=False):
     filename=source.get('originals',{}).get(str(ids.index(identity)))
     if not filename:raise FileNotFoundError('This page is being prepared. Please come back soon.')
     original=storage.safe_file('storyboards',source['id'],filename)
-    edition=opening_lettering.edition(source,identity) if lettered else None
-    return (opening_lettering.render(source,original) if edition else None) or original
+    edition=opening_lettering.edition(source,identity,story_id(source)) if lettered else None
+    return (opening_lettering.render(edition,original) if edition else None) or original
 
 
 def cast(form,files,story=None):
