@@ -8,7 +8,8 @@ from hosted_settings import integer
 import limits
 from paths import data_root
 from payments import ORDER_ID
-from tenancy import VISITOR_ID
+from storage import ID_PATTERN
+from tenancy import VISITOR_ID, visitors
 
 PAID = {'paid', 'partially_refunded', 'refunded', 'disputed'}
 STATES = PAID | {'creating', 'open', 'pending', 'expired'}
@@ -102,11 +103,40 @@ def _usage(day):
                 trial=min(total, integer('PANELPLAY_FREE_DAILY_PAGE_LIMIT', 6, 0, 10000)))
 
 
-def overview(rows):
+def work_count(identity):
+    # Count saved records without loading comic content, templates or images.
+    base = data_root() / 'visitors' / identity / 'productions'
+    return sum(1 for folder in base.glob('pc_*')
+               if ID_PATTERN.fullmatch(folder.name) and not folder.is_symlink()
+               and (folder / 'manifest.json').is_file())
+
+
+def _live_rows(recent):
+    # Polling needs balances for at most eight users. Do not materialize
+    # workspace histories, moderation queues or admin forms on each tick.
+    ids = {row['workspace'] for row in recent}
+    rows = []
+    for identity in visitors():
+        balance = '—'
+        if identity in ids:
+            ledger = data_root() / 'visitors' / identity / 'player-account.json'
+            try:
+                value = json.loads(ledger.read_text())['balance']
+                if type(value) is int:
+                    balance = value
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        rows.append(dict(id=identity, works=work_count(identity), balance=balance))
+    return rows
+
+
+def overview(rows=None):
     now = datetime.now(timezone.utc)
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     bounds = (int(start.timestamp()), int((start - timedelta(days=6)).timestamp()))
     counts, recent = _accounts(*bounds)
+    if rows is None:
+        rows = _live_rows(recent)
     spaces = {r['id']: r for r in rows}
     users = [dict(workspace=r['workspace'][:10], created=_stamp(r['created']), channel=r['channel'],
                   works=spaces.get(r['workspace'], {}).get('works', '—'),
@@ -115,6 +145,6 @@ def overview(rows):
         usage = _usage(now.date())
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         usage = None
-    return dict(at=_stamp(now.timestamp()), counts=counts, users=users,
+    return dict(at=now.strftime('%Y-%m-%d %H:%M:%S'), counts=counts, users=users, workspaces=len(rows),
                 works=sum(row['works'] for row in rows), usage=usage,
                 sales=_orders(now.timestamp(), *bounds))

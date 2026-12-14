@@ -1,7 +1,7 @@
 {% set d = dashboard %}
 {% macro usd(cents) %}${{ "{:,}.{:02d}".format(cents // 100, cents % 100) }}{% endmacro %}
 <div class="admin-dashboard" lang="zh-CN">
-  <p class="hint">更新于 {{ d.at }} UTC · 按 UTC 自然日统计，近 7 天包含今天。<a href="/admin">刷新</a></p>
+  <p class="hint">更新于 {{ d.at }} UTC · 按 UTC 自然日统计，近 7 天包含今天。</p>
   <div class="admin-metrics">
     <div><span>注册账号</span><strong>{{ d.counts.total }}</strong><small>{{ d.counts.verified }} 已验证邮箱</small></div>
     <div><span>今日新注册</span><strong>{{ d.counts.today }}</strong><small>近 7 天 {{ d.counts.week }} 个</small></div>
@@ -10,10 +10,10 @@
   </div>
   <section class="panel">
     <h2>漫画生成</h2>
-    <p>{{ rows|length }} 个工作区现存 {{ d.works }} 部作品，含未完成作品。工作区不等于注册账号。</p>
+    <p>{{ d.workspaces }} 个工作区现存 {{ d.works }} 部作品，含未完成作品。工作区不等于注册账号。</p>
     {% if d.usage %}
     <p>今日试用额度已提交 {{ d.usage.days[0].freeSubmittedPages }} / {{ d.usage.trial }} 页。完成和失败按提交日归属，处理中或中断的页数可能尚未计入结果。早期未分类的提交按试用计，— 表示无记录。</p>
-    <details><summary>查看近 7 天用量</summary>
+    <details id="admin-usage"><summary>查看近 7 天用量</summary>
       <div class="table-scroll"><table>
         <thead><tr><th>提交日</th><th>总页数</th><th>其中试用</th><th>已完成</th><th>失败</th></tr></thead>
         <tbody>{% for day in d.usage.days %}<tr><td>{{ day.date }}</td>{% for n in [day.submittedPages,day.freeSubmittedPages,day.completedPages,day.failedPages] %}<td>{{ n if n is not none else '—' }}</td>{% endfor %}</tr>{% endfor %}</tbody>
@@ -32,7 +32,7 @@
       <tbody>{% for p in d.sales.periods %}<tr><td>{{ p.title }}</td><td>{{ p.orders }}</td><td>{{ p.purchases }}</td><td>{{ usd(p.gross) }}</td><td>{{ p.refunds }}</td><td>{{ p.disputes }}</td><td>{{ "{:,}".format(p.credits) }}</td></tr>{% endfor %}</tbody>
     </table></div>
     {% if d.sales.recent %}
-    <details><summary>最近创建的订单（最多 8 笔）</summary>
+    <details id="admin-orders"><summary>最近创建的订单（最多 8 笔）</summary>
       <div class="table-scroll"><table>
         <thead><tr><th>创建时间</th><th>订单前缀</th><th>工作区前缀</th><th>状态</th><th>标价</th><th>目标积分</th></tr></thead>
         <tbody>{% for r in d.sales.recent %}<tr><td>{{ r.created }}</td><td>{{ r.identity }}</td><td>{{ r.workspace }}</td><td>{{ r.state }}</td><td>{{ usd(r.cents) }}</td><td>{{ r.credits }}</td></tr>{% endfor %}</tbody>

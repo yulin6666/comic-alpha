@@ -86,7 +86,7 @@ uv run python backend/episode_bundle.py export ../.runtime/cheap-ex.zip --story 
 2. 用另一浏览器注册账号 B，确认作品列表和余额独立，B 访问 A 的照片或作品地址应返回 404。
 3. 生成完后重启服务，确认 A 再次登录仍能看到原有作品和余额。
 4. 在 Railway 为 `/data` 存储卷配置备份。每日上限维持 30 页（UTC 00:00 重置），其中最多 6 页可用非购买积分；可将 `PANELPLAY_FREE_DAILY_PAGE_LIMIT` 设为 `0` 暂停试用，不改余额或付费容量。付款积分按账本区分，不改变旧账号余额。同一账号最多同时接受一个绘制任务。
-5. 告警和匿名用量汇总见 [Telegram 监控](telegram-operations.md)。
+5. 用已有管理员口令登录 `/admin/live` 查看实时运营看板。前台标签页每 30 秒更新注册、用量及订单数据；后台标签会暂停，回来后自动补刷。后台操作和导入仍在 `/admin`。告警和匿名用量汇总见 [Telegram 监控](telegram-operations.md)。
 
 ## 常见问题
 

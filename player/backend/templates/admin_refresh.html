@@ -1,0 +1,7 @@
+<div class="admin-live" lang="zh-CN">
+  <span role="status" id="admin-live-status">运营看板</span>
+  <a class="btn" id="admin-refresh" href="{{ request.path }}">立即刷新</a>
+  <a id="admin-reauth" href="{{ '/admin/login?next=live' if request.endpoint == 'admin_live' else '/admin/login' }}" hidden>重新登录</a>
+</div>
+<script defer src="/static/admin-dashboard.js"></script>
+{% include 'admin_dashboard.html' %}

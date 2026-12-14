@@ -9,6 +9,7 @@ import uuid
 import json
 from urllib.parse import urlsplit
 from flask import abort, jsonify, redirect, render_template, request, session, g
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.middleware.proxy_fix import ProxyFix
 import account
 import episode_bundle
@@ -55,7 +56,17 @@ def _login_allowed():
         return True
 
 
+class HostedSessions(SecureCookieSessionInterface):
+    def should_set_cookie(self, app, session):
+        # A background response must not extend a login or restore an old
+        # admin cookie after logout, import, or signing in from another tab.
+        if request.endpoint == 'admin_dashboard_fragment':
+            return False
+        return super().should_set_cookie(app, session)
+
+
 def install(app):
+    app.session_interface = HostedSessions()
     hosted_settings.validate()
     origin=hosted_settings.public_url()
     origins_by_host={urlsplit(v).netloc:v for v in hosted_settings.allowed_origins()}
@@ -90,7 +101,12 @@ def install(app):
             if request.method=='POST':check_csrf()
             return None
         if request.path.startswith('/admin'):
-            if not _authenticated('admin'):return redirect('/admin/login')
+            if not _authenticated('admin'):
+                if request.endpoint == 'admin_dashboard_fragment':
+                    return '', 401
+                if request.endpoint == 'admin_live':
+                    return redirect('/admin/login?next=live')
+                return redirect('/admin/login')
             if request.method not in {'GET','HEAD','OPTIONS'}:check_csrf()
         if request.path.startswith(('/api/scenarios','/api/revenge')) or request.path.endswith('/rewrite') or (request.path=='/api/productions' and request.method=='POST'):
             abort(404)
@@ -113,12 +129,26 @@ def install(app):
                 session.permanent=True
                 session['csrf']=secrets.token_urlsafe(32)
                 if not admin:session.setdefault('visitor',uuid.uuid4().hex)
+                if admin and request.args.get('next') == 'live':
+                    return redirect('/admin/live')
                 return redirect('/admin' if admin else '/')
             else:message='Incorrect password. Please try again.';status=401
         return render_template('access.html',admin=admin,error=message,csrf=csrf_token()),status
 
     app.add_url_rule('/access','access',lambda:redirect('/#login'),methods=['GET','POST'])
     app.add_url_rule('/admin/login','admin_login',lambda:login_page(True),methods=['GET','POST'])
+
+    @app.get('/admin/live')
+    def admin_live():
+        import admin_dashboard
+        return render_template('admin_live.html', dashboard=admin_dashboard.overview())
+
+    @app.get('/admin/dashboard')
+    def admin_dashboard_fragment():
+        import admin_dashboard
+        if request.headers.get('X-Admin-Dashboard') != '1':
+            abort(403)
+        return render_template('admin_dashboard.html', dashboard=admin_dashboard.overview())
 
     @app.get('/admin')
     def admin_home():
@@ -128,7 +158,7 @@ def install(app):
             with visitor(identity):
                 # Viewing the dashboard must not initialize an absent ledger.
                 value=account.public() if account.path().is_file() else {'name':'—','balance':'—'}
-                rows.append({'id':identity,'name':value['name'],'balance':value['balance'],'works':len(storage.listing('productions'))})
+                rows.append({'id':identity,'name':value['name'],'balance':value['balance'],'works':admin_dashboard.work_count(identity)})
         import auth
         import featured
         import privacy_reports

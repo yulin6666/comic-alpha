@@ -100,3 +100,43 @@ class AdminDashboardTests(unittest.TestCase):
         self.assertNotIn('$4.99',page.text)
         self.assertIn('生成数据不可用',page.text)
         self.assertIn('Import a story',page.text)
+
+    def test_live_bookmark_requires_admin_and_returns_only_to_fixed_path(self):
+        anon = self.app.test_client()
+        login = anon.get('/admin/live').location
+        self.assertEqual(login, '/admin/login?next=live')
+        for target, expected in [(login, '/admin/live'), ('/admin/login?next=https://other.test', '/admin')]:
+            page = anon.get(target)
+            csrf = re.search('name="csrf" value="([^"]+)"', page.text)[1]
+            result = anon.post(target, data={'csrf':csrf,'password':'admin-password-test'})
+            self.assertEqual(result.location, expected)
+        self.assertIn('href="/admin/live"', self.admin.get('/admin').text)
+        live = self.admin.get('/admin/live')
+        self.assertEqual(live.status_code,200)
+        self.assertIn('no-store',live.headers['Cache-Control'])
+        self.assertIn('admin-dashboard.js', live.text)
+        self.assertIn('id="admin-refresh"', live.text)
+        self.assertNotIn('<form', live.text)
+
+    def test_refresh_is_private_read_only_and_does_not_consume_admin_session(self):
+        endpoint = '/admin/dashboard'
+        headers = {'X-Admin-Dashboard':'1'}
+        anon = self.app.test_client()
+        self.assertEqual(anon.get(endpoint, headers=headers).status_code,401)
+        self.assertEqual(self.admin.get(endpoint).status_code,403)
+        self.assertEqual(self.admin.get(endpoint, headers={**headers,'Origin':'https://unrelated.test'}).status_code,403)
+        with self.admin.session_transaction() as sess:
+            sess['admin_import'] = {'title':'Previous upload', 'pages':1,'listed':False}
+        with patch('storage.listing', side_effect=AssertionError('must not load comics')), \
+                patch('account.public', side_effect=AssertionError('must not load all accounts')):
+            before = self.admin.get(endpoint, headers=headers)
+            self.order('a')
+            after = self.admin.get(endpoint, headers=headers)
+        self.assertNotIn('$4.99', before.text)
+        self.assertIn('$4.99', after.text)
+        self.assertIn('no-store', after.headers['Cache-Control'])
+        self.assertNotIn('Set-Cookie', after.headers)
+        self.assertNotIn('Previous upload', after.text)
+        self.assertNotIn('<form', after.text)
+        self.assertNotIn('csrf', after.text)
+        self.assertIn('Previous upload', self.admin.get('/admin').text)
