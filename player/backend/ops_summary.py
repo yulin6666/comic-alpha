@@ -8,6 +8,7 @@ import sqlite3
 import time
 from flask import abort, request
 import limits
+import ops_incidents
 from paths import data_root
 from tenancy import hosted, VISITOR_ID
 
@@ -19,6 +20,7 @@ def summary():
         abort(404)
     report=limits.snapshot()
     report['volumeUsedPercent']=_volume()
+    report['incidentCounters']=ops_incidents.snapshot()
     report['uncreditedPaidOver5m']=_locally_known_uncredited()
     report['newAccounts']=_accounts(report['utcDate'])
     if report['yesterday'] is not None:

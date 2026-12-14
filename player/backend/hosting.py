@@ -58,6 +58,7 @@ def _login_allowed():
 def install(app):
     hosted_settings.validate()
     origin=hosted_settings.public_url()
+    origins_by_host={urlsplit(v).netloc:v for v in hosted_settings.allowed_origins()}
     app.secret_key=os.environ['PANELPLAY_SESSION_SECRET']
     app.config.update(MAX_CONTENT_LENGTH=101*1024*1024,SESSION_COOKIE_NAME='panelplay_session',SESSION_COOKIE_HTTPONLY=True,
                       SESSION_COOKIE_SECURE=origin.startswith('https://'),SESSION_COOKIE_SAMESITE='Lax',
@@ -70,11 +71,12 @@ def install(app):
         railway_health = (request.host == 'healthcheck.railway.app'
                           and request.path == '/api/health'
                           and request.method in {'GET', 'HEAD'})
-        if request.host!=urlsplit(origin).netloc and not railway_health:
+        request_origin=origins_by_host.get(request.host)
+        if request_origin is None and not railway_health:
             return jsonify(error='This hostname is not allowed.'),403
         if request.path=='/api/health':return None
         if request.path.startswith('/static/'):return None
-        if request.headers.get('Origin') and request.headers['Origin']!=origin:
+        if request.headers.get('Origin') and request.headers['Origin']!=request_origin:
             return jsonify(error='This request origin is not allowed.'),403
         # Stripe authenticates this one POST route with its raw-body signature.
         # Visitor sessions and browser CSRF cannot authenticate provider callbacks.
@@ -120,10 +122,12 @@ def install(app):
 
     @app.get('/admin')
     def admin_home():
+        import admin_dashboard
         rows=[]
         for identity in visitors():
             with visitor(identity):
-                value=account.public()
+                # Viewing the dashboard must not initialize an absent ledger.
+                value=account.public() if account.path().is_file() else {'name':'—','balance':'—'}
                 rows.append({'id':identity,'name':value['name'],'balance':value['balance'],'works':len(storage.listing('productions'))})
         import auth
         import featured
@@ -136,6 +140,7 @@ def install(app):
             else:
                 missing.append(story['title'])
         return render_template('admin.html', csrf=csrf_token(), rows=rows, published=published,
+                               dashboard=admin_dashboard.overview(rows),
                                deletion_requests=auth.pending_deletions(), privacy_reports=privacy_reports.pending(),
                                missing=missing, total=len(STORIES), imported=session.pop('admin_import', None),
                                request_id=uuid.uuid4().hex,welcome_credits=account.welcome_credits(),page_price=account.PRICE)

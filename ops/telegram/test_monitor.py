@@ -103,6 +103,51 @@ class MonitorTest(unittest.TestCase):
             self.state = state_load(path)
             self.assertEqual(len(self.tick(3)), 1)
 
+    def test_incidents_group_and_throttle_until_quiet(self):
+        minute = int(self.when.timestamp()) // 60
+        counters = self.client.stats["incidentCounters"] = {
+            "request_5xx": {"total": 1, "lastMinute": minute},
+            "action_email": {"total": 1, "lastMinute": minute},
+            "non-allowlisted@example.test": {"total": 1, "lastMinute": minute},
+        }
+        self.assertEqual(len(self.tick(2)), 1)
+        self.assertIn("站内服务错误", self.client.outbox[0])
+        self.assertIn("验证码邮件发送失败", self.client.outbox[0])
+        self.assertNotIn("example.test", self.client.outbox[0])
+        self.when += dt.timedelta(minutes=5)
+        counters["request_5xx"] = {"total": 3, "lastMinute": minute + 5}
+        self.assertEqual(len(self.tick(3)), 1)
+        self.when += dt.timedelta(minutes=17)
+        self.assertEqual(len(self.tick(3)), 2)
+        self.assertIn("近 15 分钟未再检测到", self.client.outbox[1])
+        self.assertIn("期间另有 2 次", self.client.outbox[1])
+
+    def test_sustained_incident_sends_one_30_minute_summary(self):
+        minute = int(self.when.timestamp()) // 60
+        counters = self.client.stats["incidentCounters"] = {
+            "generation_provider": {"total": 1, "lastMinute": minute},
+        }
+        self.assertEqual(len(self.tick()), 1)
+        for offset in (10, 20, 30):
+            self.when += dt.timedelta(minutes=10)
+            counters["generation_provider"] = {"total": offset, "lastMinute": minute + offset}
+            self.tick(3)
+        self.assertEqual(len(self.client.outbox), 2)
+        self.assertIn("新增 29 次", self.client.outbox[1])
+
+    def test_fresh_monitor_ignores_old_history_and_retries_new_failure(self):
+        minute = int(self.when.timestamp()) // 60
+        counters = self.client.stats["incidentCounters"] = {
+            "request_5xx": {"total": 8, "lastMinute": minute - 60},
+        }
+        self.assertEqual(len(self.tick()), 0)
+        self.client.reject_delivery = True
+        counters["request_5xx"] = {"total": 9, "lastMinute": minute}
+        self.assertEqual(len(self.tick()), 0)
+        self.client.reject_delivery = False
+        self.assertEqual(len(self.tick(3)), 1)
+        self.assertIn("新增 1 次", self.client.outbox[0])
+
     def test_authorization_kept_on_correct_service_and_telegram_text(self):
         token = "a" * 32
         with patch("monitor.request_json", side_effect=[{"status": "ok"}, {"utcDate": "2026-12-15"}, {"ok": True}]) as wire:

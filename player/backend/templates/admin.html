@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PanelPlay · Admin</title><link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/hosting.css"></head>
-<body><main class="admin-page"><div class="page-heading"><h1>Stories & beta credits</h1><form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Sign Out</button></form></div>
+<body><main class="admin-page"><div class="page-heading"><h1>PanelPlay · 运营看板</h1><form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Sign Out</button></form></div>
+{% include 'admin_dashboard.html' %}
 {% if privacy_reports %}
 <section class="panel">
   <h2>Pending privacy reports ({{ privacy_reports|length }})</h2>

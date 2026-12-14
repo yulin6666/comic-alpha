@@ -1,0 +1,51 @@
+{% set d = dashboard %}
+{% macro usd(cents) %}${{ "{:,}.{:02d}".format(cents // 100, cents % 100) }}{% endmacro %}
+<div class="admin-dashboard" lang="zh-CN">
+  <p class="hint">更新于 {{ d.at }} UTC · 按 UTC 自然日统计，近 7 天包含今天。<a href="/admin">刷新</a></p>
+  <div class="admin-metrics">
+    <div><span>注册账号</span><strong>{{ d.counts.total }}</strong><small>{{ d.counts.verified }} 已验证邮箱</small></div>
+    <div><span>今日新注册</span><strong>{{ d.counts.today }}</strong><small>近 7 天 {{ d.counts.week }} 个</small></div>
+    <div><span>今日提交页数</span><strong>{{ d.usage.days[0].submittedPages if d.usage else '—' }}</strong><small>{% if d.usage %}上限 {{ d.usage.total }} 页 · {{ d.usage.pending }} 个未完成任务{% else %}生成数据不可用{% endif %}</small></div>
+    <div><span>累计成交总额 · USD</span><strong>{{ usd(d.sales.periods[-1].gross) if d.sales else '—' }}</strong><small>{% if d.sales %}{{ d.sales.periods[-1].purchases }} 笔 · 未扣退款和费用{% else %}订单数据不可用{% endif %}</small></div>
+  </div>
+  <section class="panel">
+    <h2>漫画生成</h2>
+    <p>{{ rows|length }} 个工作区现存 {{ d.works }} 部作品，含未完成作品。工作区不等于注册账号。</p>
+    {% if d.usage %}
+    <p>今日试用额度已提交 {{ d.usage.days[0].freeSubmittedPages }} / {{ d.usage.trial }} 页。完成和失败按提交日归属，处理中或中断的页数可能尚未计入结果。早期未分类的提交按试用计，— 表示无记录。</p>
+    <details><summary>查看近 7 天用量</summary>
+      <div class="table-scroll"><table>
+        <thead><tr><th>提交日</th><th>总页数</th><th>其中试用</th><th>已完成</th><th>失败</th></tr></thead>
+        <tbody>{% for day in d.usage.days %}<tr><td>{{ day.date }}</td>{% for n in [day.submittedPages,day.freeSubmittedPages,day.completedPages,day.failedPages] %}<td>{{ n if n is not none else '—' }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% else %}<p>暂时无法读取生成记录。</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>购买情况 · USD</h2>
+    {% if d.sales %}
+    <p>仅统计本站记录的正式订单，按创建时间分组，并非实际付款时间。成交总额含后续退款、争议订单，未扣费用，不等于到账金额。目标积分为订单当前应发数量，不代表实际余额。</p>
+    {% if d.sales.skipped %}<p role="alert">统计不完整：{{ d.sales.skipped }} 条订单记录无法读取或币种不支持，已排除。</p>{% endif %}
+    {% if d.sales.undated %}<p>创建时间未知的 {{ d.sales.undated }} 笔订单仅计入累计。</p>{% endif %}
+    <div class="table-scroll"><table>
+      <thead><tr><th>创建时间</th><th>订单</th><th>成交</th><th>成交总额</th><th>退款含部分</th><th>争议</th><th>目标积分</th></tr></thead>
+      <tbody>{% for p in d.sales.periods %}<tr><td>{{ p.title }}</td><td>{{ p.orders }}</td><td>{{ p.purchases }}</td><td>{{ usd(p.gross) }}</td><td>{{ p.refunds }}</td><td>{{ p.disputes }}</td><td>{{ "{:,}".format(p.credits) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if d.sales.recent %}
+    <details><summary>最近创建的订单（最多 8 笔）</summary>
+      <div class="table-scroll"><table>
+        <thead><tr><th>创建时间</th><th>订单前缀</th><th>工作区前缀</th><th>状态</th><th>标价</th><th>目标积分</th></tr></thead>
+        <tbody>{% for r in d.sales.recent %}<tr><td>{{ r.created }}</td><td>{{ r.identity }}</td><td>{{ r.workspace }}</td><td>{{ r.state }}</td><td>{{ usd(r.cents) }}</td><td>{{ r.credits }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% endif %}
+    {% else %}<p role="alert">本地订单超过看板扫描上限，已暂停展示购买统计。请在 Stripe 核对交易。</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>最近注册（最多 8 个）</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th>注册时间</th><th>工作区前缀</th><th>验证方式</th><th>作品数</th><th>积分余额</th></tr></thead>
+      <tbody>{% for u in d.users %}<tr><td>{{ u.created }}</td><td>{{ u.workspace }}</td><td>{{ u.channel }}</td><td>{{ u.works }}</td><td>{{ u.balance }}</td></tr>{% else %}<tr><td colspan="5">暂无注册账号</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+</div>

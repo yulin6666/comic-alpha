@@ -15,7 +15,7 @@ import account
 import storage
 from paths import data_root
 from tenancy import hosted, OWNER, visitor, private_root
-from hosted_settings import public_url
+from hosted_settings import public_url, request_public_url, allowed_origins
 
 load_dotenv(Path(__file__).resolve().parents[1]/'.env.stripe',override=False)
 
@@ -112,11 +112,14 @@ def checkout(body):
             order={'id':identity,'owner':owner(),'hosted':hosted(),'pack':pack,**PACKS[pack],
                    'currency':'usd','mode':config['mode'],'created':int(time.time()),'createdAt':storage.now(),
                    'status':'creating','credited':0,'sessionId':None,
+                   'returnOrigin':request_public_url() if hosted() else config['origin'],
                    'checkoutSchema':schema,'stripeIdempotencyKey':f'panelplay-v{schema}-'+identity}
             _save(order)
+        origin=order.get('returnOrigin',config['origin'])
+        if hosted() and origin not in allowed_origins():raise ValueError('This checkout address is no longer enabled.')
         if order.get('sessionId'):
             if order['status'] in {'creating','open'}:return {'url':order['checkoutUrl'],'orderId':identity}
-            return {'url':config['origin']+'/?checkout=success&order='+identity+'#coins','orderId':identity}
+            return {'url':origin+'/?checkout=success&order='+identity+'#coins','orderId':identity}
         # Stripe retains idempotency keys for at least 24 h. Never recreate an
         # ambiguous old checkout after that window with the same purchase intent.
         if time.time()-order['created']>23*3600:raise ValueError('This checkout attempt expired. Start a new purchase.')
@@ -125,8 +128,8 @@ def checkout(body):
         params={'mode':'payment','line_items':[{'quantity':1,'price_data':price}],
             'client_reference_id':identity,'metadata':{'panelplay_order':identity},
             'payment_intent_data':{'metadata':{'panelplay_order':identity}},
-            'success_url':config['origin']+'/?checkout=success&order='+identity+'#coins',
-            'cancel_url':config['origin']+'/?checkout=canceled&order='+identity+'#coins'}
+            'success_url':origin+'/?checkout=success&order='+identity+'#coins',
+            'cancel_url':origin+'/?checkout=canceled&order='+identity+'#coins'}
         if order.get('checkoutSchema')==3:
             product.update(tax_code=MANAGED_TAX_CODE,description=(
                 f"Prepaid access to generate {order['credits']//300} comic pages with PanelPlay's "

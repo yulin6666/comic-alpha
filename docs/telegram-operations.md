@@ -25,3 +25,22 @@ Use a dedicated private bot/chat to receive alerts and aggregate usage. No Dot a
 - If Telegram itself is unavailable, it cannot deliver an alert about its own failure. The separate monitor plus the app running on the same provider do not protect against a provider-wide outage affecting both.
 
 Test from the repository root: `python3 -m unittest discover -s ops/telegram -p 'test_*.py' -v`. Tests mock the remote services and do not send Telegram messages.
+
+## User-facing exceptions
+
+The app increments one of a fixed set of counters for unexpected server 5xx,
+generation/provider failure or restart interruption, verification-email delivery,
+Google sign-in failures after a bound callback, and Stripe operation errors.
+Routine declined cards, canceled sign-in, malformed requests and quota responses
+do not notify. Counters are persisted in a small dedicated database with one row
+per class and minute-rounded timing; no raw errors, URLs, ids, emails, content,
+amounts, or tokens are included. Telegram groups new classes into one message,
+suppresses repetitions while active, summarizes continuing incidents at most
+once per class per 30 minutes, and marks 15 minutes without detected errors
+as quiet, not as proof that the underlying issue was fixed.
+
+Only failures this app can observe are counted. In particular, a lost Stripe
+webhook, a delayed inbox delivery after Resend accepts email, a browser-side
+failure, an upstream OAuth screen that never calls the app, or an unavailable
+monitor/Telegram requires separate monitoring. Delivery is best effort; this is
+not a guarantee of every individual exception reaching Telegram.

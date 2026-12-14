@@ -5,3 +5,13 @@
 .admin-page .admin-stories li{break-inside:avoid;margin-bottom:6px;overflow-wrap:anywhere}
 .admin-page .admin-stories a{color:var(--gold);text-decoration:underline;text-underline-offset:3px}
 .admin-page input[type=file]{max-width:100%}
+.admin-dashboard{font-variant-numeric:tabular-nums}
+.admin-dashboard p{line-height:1.65;color:var(--muted);font-size:14px}
+.admin-dashboard a,.admin-dashboard summary,.admin-dashboard [role=alert]{color:var(--gold)}
+.admin-dashboard summary{cursor:pointer;padding:14px 0}
+.admin-dashboard th,.admin-dashboard td{white-space:nowrap}
+.admin-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}
+.admin-metrics>div{display:grid;gap:8px;align-content:start;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;font-size:14px}
+.admin-metrics strong{color:var(--gold);font-size:clamp(20px,2.4vw,30px);overflow-wrap:anywhere}
+.admin-metrics small{color:var(--muted);line-height:1.5}
+@media(max-width:900px){.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-metrics>div{padding:12px}}

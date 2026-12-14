@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import zipfile
 from urllib.parse import urlsplit
-from flask import Flask, Request, jsonify, request, send_file
+from flask import Flask, Request, g, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from hosted_settings import image_settings
 import auth
@@ -20,6 +20,7 @@ import featured
 import presentation
 import naming
 import payments
+import ops_incidents
 import recovery
 import stripe
 from tenancy import hosted
@@ -80,13 +81,23 @@ def create_app():
         response.headers['Referrer-Policy']='same-origin'
         if request.path.startswith('/api/'):
             response.headers['Cache-Control']='no-store'
+        if (response.status_code >= 500 and not getattr(g, 'expected_payment_decline', False)
+                and request.endpoint not in {'operator_summary', 'health'}):
+            kind = {
+                'send_email_code':'action_email', 'google_start':'action_google',
+                'create_checkout':'action_stripe', 'sync_payment_order':'action_stripe',
+                'stripe_webhook':'action_stripe',
+            }.get(request.endpoint, 'request_5xx')
+            ops_incidents.record(kind)
         return response
 
     @app.errorhandler(Exception)
     def error_response(error):
         if isinstance(error,stripe.StripeError):
-            app.logger.error('Stripe request failed: %s code=%s param=%s',
-                             type(error).__name__,getattr(error,'code',None),getattr(error,'param',None))
+            # Ordinary issuer declines are not an outage. Do not log upstream
+            # error bodies, parameter names, card details or order identifiers.
+            g.expected_payment_decline = isinstance(error, stripe.CardError)
+            app.logger.error('Stripe request failed: %s',type(error).__name__)
             return jsonify(error='Unable to confirm with Stripe. Please retry; keep the same checkout attempt.'),503
         if isinstance(error,HTTPException):
             if error.code == 413 and request.path == '/admin/import/chunk':

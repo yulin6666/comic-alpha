@@ -10,15 +10,16 @@ import secrets
 import time
 from urllib.parse import urlsplit,parse_qs,urlencode
 from dotenv import load_dotenv
-from flask import abort,redirect,request,session,current_app
+from flask import abort,redirect,request,session,current_app,has_request_context
 from google_auth_oauthlib.flow import Flow
 from google.oauth2 import id_token
 from google.auth.transport.requests import Request as GoogleRequest
 from werkzeug.security import check_password_hash
 import auth
+import ops_incidents
 import storage
 from tenancy import hosted
-from hosted_settings import public_url
+from hosted_settings import request_public_url, google_origins
 
 load_dotenv(Path(__file__).resolve().parents[1]/'.env.google',override=False)
 SCOPES=['openid','https://www.googleapis.com/auth/userinfo.email','https://www.googleapis.com/auth/userinfo.profile']
@@ -34,7 +35,9 @@ MESSAGES={
 }
 class LoginError(ValueError):pass
 
-def enabled():return bool(os.getenv('GOOGLE_CLIENT_ID','').strip() and os.getenv('GOOGLE_CLIENT_SECRET','').strip())
+def enabled():
+    configured=bool(os.getenv('GOOGLE_CLIENT_ID','').strip() and os.getenv('GOOGLE_CLIENT_SECRET','').strip())
+    return configured and (not hosted() or not has_request_context() or request_public_url() in google_origins())
 def public_config():return {'googleEnabled':enabled(),'oauthError':MESSAGES.get(session.pop('oauth_error',None))}
 def digest(value):return hashlib.sha256(value.encode()).hexdigest()
 
@@ -66,7 +69,7 @@ def start(body):
         raise ValueError('Sign out before signing in to another account.')
     state=secrets.token_urlsafe(32);nonce=secrets.token_urlsafe(32);verifier=secrets.token_urlsafe(64)
     binding=session.setdefault('google_binding',secrets.token_urlsafe(32))
-    origin=public_url() if hosted() else request.host_url.rstrip('/')
+    origin=request_public_url() if hosted() else request.host_url.rstrip('/')
     callback=origin+CALLBACK
     url,_=flow(callback,verifier).authorization_url(state=state,nonce=nonce,access_type='online',prompt='select_account')
     with auth.database() as db:
@@ -129,16 +132,22 @@ def callback():
     try:
         if not enabled():raise LoginError('unavailable')
         pending=consume()
-        if request.args.get('error'):raise LoginError('canceled')
+        google_error=request.args.get('error')
+        if google_error:
+            if google_error in {'server_error','temporarily_unavailable'}:
+                raise LoginError('failed')
+            raise LoginError('canceled')
         claims=verified_claims(pending)
         with storage.LOCK:user=resolve(claims,pending['target_user'])
         auth.establish(user)
         return redirect(pending['return_to'])
     except LoginError as error:
+        if str(error)=='failed' and pending:ops_incidents.record('action_google')
         session['oauth_error']=str(error) if str(error) in MESSAGES else 'failed'
     except Exception as error:
         # Never log callback codes, tokens, upstream responses or client secrets.
         current_app.logger.warning('Google sign-in failed: %s',type(error).__name__)
+        ops_incidents.record('action_google')
         session['oauth_error']='failed'
     return redirect('/#profile' if pending and pending['target_user'] else '/#login')
 

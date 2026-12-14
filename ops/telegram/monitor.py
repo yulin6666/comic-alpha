@@ -22,6 +22,17 @@ LABELS = {
     "queue": ("生成队列等待过久", "生成队列已恢复"),
     "payment": ("本站已记录付款，但积分逾 5 分钟未入账", "本站已知的未入账积压已清空"),
 }
+FAILURE_LABELS = {
+    "request_5xx": "站内服务错误",
+    "generation_error": "漫画生成失败",
+    "generation_provider": "生图服务异常",
+    "generation_interrupted": "重启中断生成",
+    "action_email": "验证码邮件发送失败",
+    "action_google": "Google 登录异常",
+    "action_stripe": "Stripe 操作异常",
+}
+QUIET_MINUTES = 15
+REMIND_MINUTES = 30
 USAGE_FIELDS = (
     ("submittedPages", "提交"), ("freeSubmittedPages", "试用提交"),
     ("completedPages", "完成"), ("failedPages", "失败"), ("newAccounts", "新账号"),
@@ -138,6 +149,54 @@ def cutoff(state, key, success):
     return 0 if success else 2 if counters[key] >= 2 else None
 
 
+def check_failure_counters(summary, state, checkpoint, send, now):
+    counters = summary.get("incidentCounters")
+    if not isinstance(counters, dict):
+        return
+    minute = int(now.timestamp()) // 60
+    failure_state = state.setdefault("failureAlerts", {})
+    initialized = failure_state.get("initialized", False)
+    kinds = failure_state.setdefault("kinds", {})
+    notices, proposal = [], {}
+    for key, label in FAILURE_LABELS.items():
+        row = counters.get(key)
+        if not isinstance(row, dict):
+            continue
+        total, last = row.get("total"), row.get("lastMinute")
+        if type(total) is not int or total <= 0 or type(last) is not int or last <= 0 or last > minute + 5:
+            continue
+        previous = kinds.get(key, {})
+        old_total = previous.get("deliveredTotal", 0)
+        if total < old_total:
+            # The application's persisted counters may have been restored.
+            previous = {}
+            old_total = 0
+        active, fresh = previous.get("active", False), minute - last < QUIET_MINUTES
+        changed = total > old_total
+        if changed and not initialized and not fresh:
+            kinds[key] = {"deliveredTotal": total, "active": False}
+        elif changed and (not active or minute - previous.get("notifiedMinute", 0) >= REMIND_MINUTES):
+            delta = f"（新增 {total - old_total} 次）" if previous else ""
+            notices.append(f"🟠 {label}{delta}")
+            proposal[key] = {"deliveredTotal": total, "active": True, "notifiedMinute": minute}
+        elif active and not fresh:
+            # Quiet traffic is not proof of recovery. Distinguish this from a
+            # successful health probe or a cleared monitored backlog.
+            delta = f"（期间另有 {total - old_total} 次）" if changed else ""
+            notices.append(f"⚪ {label}，近 {QUIET_MINUTES} 分钟未再检测到{delta}")
+            proposal[key] = {"deliveredTotal": total, "active": False}
+    failure_state["initialized"] = True
+    if not notices:
+        return
+    try:
+        send("运行异常\n" + "\n".join(notices))
+    except (OSError, ValueError, TypeError):
+        LOG.warning("Operational incident notification failed; will retry.")
+        return
+    kinds.update(proposal)
+    checkpoint()
+
+
 def evaluate(client, state, checkpoint, now, report_timezone, report_hour=9):
     health = safe(client.health) is True
     transition(state, "outage", cutoff(state, "outage", health), client.send, checkpoint)
@@ -148,6 +207,7 @@ def evaluate(client, state, checkpoint, now, report_timezone, report_hour=9):
                client.send, checkpoint)
     if summary is None:
         return
+    check_failure_counters(summary, state, checkpoint, client.send, now)
     active = state.setdefault("incidents", {})
     volume = summary.get("volumeUsedPercent")
     if valid_number(volume) and volume <= 100:

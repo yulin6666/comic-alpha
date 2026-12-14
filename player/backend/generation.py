@@ -16,6 +16,7 @@ import provider
 import naming
 import account
 import limits
+import ops_incidents
 from tenancy import hosted, visitor, visitors, OWNER
 from hosted_settings import image_settings
 from paths import data_root, generated_image_path
@@ -54,6 +55,7 @@ def _recover_current_visitor():
                 manifest['job']['status'] = 'interrupted'
                 manifest['job']['error'] = 'The service restarted. Completed pages are saved; you can continue drawing unfinished pages.'
                 save(manifest)
+                ops_incidents.record('generation_interrupted')
             if manifest['status']=='writing':
                 manifest['status']='ready'
                 manifest['textJob'].update(status='failed',error='The service restarted. Your original script is saved; you can try customization again.')
@@ -285,6 +287,8 @@ def run(identity,job_id,settings):
             failure=({'error':str(error),'code':'reference_image_error'},400)
         message=failure[0]['error'] if failure else 'This page could not be generated. Completed pages are saved. Please try again later.'
         code=failure[0].get('code') if failure else 'generation_failed'
+        if code != 'reference_image_error':
+            ops_incidents.record('generation_provider' if code.startswith('provider_') else 'generation_error')
         if code in {'provider_auth','provider_configuration'}:
             message='The image service is not ready. Contact the site owner. Completed pages are saved; unfinished pages are refunded.'
         elif code not in {'provider_timeout','provider_quota','reference_image_error'}:

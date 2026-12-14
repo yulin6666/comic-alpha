@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from paths import data_root
 from dotenv import load_dotenv
+from flask import has_request_context, request
 
 # Railway variables take precedence. Local owner-only file is never served.
 load_dotenv(Path(__file__).resolve().parents[1]/'.env.openai',override=False)
@@ -28,6 +29,33 @@ def public_url():
             ('https://' + os.environ['RAILWAY_PUBLIC_DOMAIN'] if os.getenv('RAILWAY_PUBLIC_DOMAIN') else '')).rstrip('/')
 
 
+def _extra_origins(variable):
+    values=tuple(v.strip().rstrip('/') for v in os.getenv(variable,'').split(',') if v.strip())
+    for value in values:
+        parsed=urlsplit(value)
+        if (parsed.scheme!='https' or not parsed.hostname or parsed.path or parsed.query or parsed.fragment
+                or parsed.username is not None or parsed.password is not None or parsed.port is not None
+                or parsed.netloc!=parsed.hostname):
+            raise ValueError(f'{variable} accepts comma-separated HTTPS origins without paths or ports.')
+    return values
+
+
+def allowed_origins():
+    return (public_url(),*_extra_origins('PANELPLAY_ADDITIONAL_ORIGINS'))
+
+
+def request_public_url():
+    if has_request_context():
+        for origin in allowed_origins():
+            if request.host==urlsplit(origin).netloc:
+                return origin
+    return public_url()
+
+
+def google_origins():
+    return (public_url(),*_extra_origins('PANELPLAY_GOOGLE_ADDITIONAL_ORIGINS'))
+
+
 def image_settings():
     return {'provider': 'openai', 'apiKey': os.getenv('OPENAI_API_KEY', ''), 'googleKey': '',
             'baseUrl': 'https://api.openai.com/v1',
@@ -48,6 +76,8 @@ def validate():
     local_http = url.scheme == 'http' and url.hostname in {'localhost', '127.0.0.1', '::1'}
     if url.scheme != 'https' and not local_http:
         raise ValueError('Hosted deployment requires HTTPS (localhost HTTP is allowed for preview)')
+    if not set(google_origins()).issubset(allowed_origins()):
+        raise ValueError('Google origins must also be configured as allowed website origins.')
     settings = image_settings()
     if not settings['apiKey']:
         raise ValueError('Set OPENAI_API_KEY on the server')
