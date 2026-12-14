@@ -2,30 +2,23 @@
 const destination = hash => /^#(cast(?:\/[a-z0-9-]+)?|works|work\/[A-Za-z0-9_-]+|coins|profile)$/.test(hash) ? hash : '#works';
 
 export function requestVerification(state, next=location.hash, autoSend=false){
- state.afterVerification=destination(next);
+ if(location.hash==='#verify')return;
+ if(next&&!['#login','#signup','#recover'].includes(next))state.afterVerification=destination(next);
  state.sendOnVerification=autoSend;
- location.hash='#verify';
+ location.replace('#verify');
 }
 
-export function verificationReminder({main,state}){
- const panel=document.createElement('section');
- panel.className='status-box';
- panel.innerHTML='<p>Verify your email before creating comics or buying credits. You can still read and view your history.</p><button type="button" class="btn">Verify Email</button>';
- panel.querySelector('button').onclick=()=>requestVerification(state);
- main.prepend(panel);
-}
-
-export async function verificationView({main,state,api,token,notify}){
+export async function verificationView({main,state,api,token,notify,refreshAccount}){
  const next=destination(state.afterVerification);
  const autoSend=!!state.sendOnVerification;
  state.sendOnVerification=false;
  const fresh=await api('/auth/me');
  if(token!==state.route)return;
  Object.assign(state,fresh);
- if(!fresh.user?.emailVerificationRequired){location.replace(next);return;}
- main.innerHTML=`<section class="panel auth-page">
+ if(!fresh.user?.emailVerificationRequired){await refreshAccount();if(token===state.route)location.replace(next);return;}
+ main.innerHTML=`<div class="auth-scene email-verification-scene"><section class="panel auth-page">
    <h1>Verify your email</h1>
-   <p>Use the six-digit code for <strong id="verification-email"></strong> to create comics and buy credits. Your balance and saved comics stay the same.</p>
+   <p>Use the six-digit code for <strong id="verification-email"></strong> to finish signing in.</p>
    <p class="hint" role="status" id="verification-status"></p>
    <form id="verification-form">
     <label class="field">Email code<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
@@ -33,8 +26,8 @@ export async function verificationView({main,state,api,token,notify}){
    </form>
    <button type="button" class="btn wide" id="send-code">Send Code</button>
    <p class="error-inline" role="alert" hidden></p>
-   <div class="auth-links"><a href="#works">View My Comics</a><a href="#profile">Account</a></div>
-  </section>`;
+   <div class="auth-links"><button type="button" class="btn text" data-logout>Sign Out</button></div>
+  </section></div>`;
  main.querySelector('#verification-email').textContent=fresh.user.email;
  const form=main.querySelector('#verification-form'), submit=form.querySelector('button'), send=main.querySelector('#send-code');
  const status=main.querySelector('#verification-status'), error=main.querySelector('[role=alert]');
@@ -59,6 +52,7 @@ export async function verificationView({main,state,api,token,notify}){
    const result=await api('/auth/email/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:form.elements.code.value})});
    if(token!==state.route)return;
    form.reset();Object.assign(state,result);delete state.afterVerification;
+   await refreshAccount();if(token!==state.route)return;
    notify('Email verified.');location.replace(next);
   }catch(err){fail(err);}
  };

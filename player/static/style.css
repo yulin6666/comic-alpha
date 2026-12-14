@@ -133,3 +133,5 @@ main{width:min(1200px,calc(100% - 48px));margin:0 auto;padding:32px 0 56px;min-h
 .privacy-page h2{font-size:1.35rem;margin:28px 0 10px}
 .privacy-page form{margin-top:20px}
 .privacy-page a:not(.btn),.input-note a{color:var(--gold);text-decoration:underline}
+
+.email-verification-scene{display:block;max-width:520px;min-height:0;margin:24px auto}

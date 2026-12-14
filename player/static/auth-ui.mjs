@@ -29,7 +29,7 @@ export function authView(ctx,mode){
    if(result.needsAccount){notify('Your workspace is restored. Create an account to secure it.');location.hash='#signup';return;}
    Object.assign(state,result);await refreshAccount();
    let next='#works';try{next=sessionStorage.getItem('panelplay:after-login')||next;sessionStorage.removeItem('panelplay:after-login');}catch{}
-   if(signup&&state.user?.emailVerificationRequired){requestVerification(state,next,true);return;}
+   if(state.user?.emailVerificationRequired){requestVerification(state,next,true);return;}
    location.hash=/^#(cast(?:\/[a-z0-9-]+)?|works|work\/[a-zA-Z0-9_-]+|coins|profile)$/.test(next)?next:'#works';
   }catch(err){if(token===state.route){error.textContent=err.message;error.hidden=false;}}
   finally{button.disabled=false;button.removeAttribute('aria-busy');}

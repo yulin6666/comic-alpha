@@ -71,8 +71,8 @@ class EmailVerificationTests(unittest.TestCase):
         self.assertFalse(user['emailVerified'])
         self.assertEqual(self.a.post(self.send).status_code, 403)
         self.assertEqual(self.a.post(self.verify, json={'code':'123456'}).status_code, 403)
-        before = self.a.get('/api/account').json
-        self.assertEqual(before['balance'], 600)
+        self.assertEqual(self.a.get('/api/account').status_code,403)
+        self.assertEqual(self.a.get('/api/catalog').status_code,200)
         with patch.object(app.generation, 'start') as generate, patch.object(app.payments, 'checkout', return_value={'ok':True}) as checkout:
             for path in [self.checkout, '/api/productions/pc_1/generate', '/api/episode/cast', '/api/stories/cheap-ex/cast']:
                 response = self.post(self.a, path)
@@ -81,9 +81,10 @@ class EmailVerificationTests(unittest.TestCase):
             self.assertEqual(self.post(self.a, '/api/productions/pc_1/rewrite').status_code, 404)
             generate.assert_not_called()
             checkout.assert_not_called()
-            self.assertEqual(self.a.get('/api/productions').status_code, 200)
-            with patch.object(app.payments, 'sync', return_value={'ok':True}):
-                self.assertEqual(self.post(self.a, '/api/payments/orders/test/sync').status_code, 200)
+            self.assertEqual(self.a.get('/api/productions').status_code, 403)
+            with patch.object(app.payments, 'sync', return_value={'ok':True}) as sync:
+                self.assertEqual(self.post(self.a, '/api/payments/orders/test/sync').status_code, 403)
+                sync.assert_not_called()
             code = self.issue(self.a)
             self.assertEqual(code, '000123')
             self.assertEqual(self.http.call_args.kwargs['json']['to'], ['reader@example.test'])
@@ -96,7 +97,7 @@ class EmailVerificationTests(unittest.TestCase):
             self.assertEqual(self.post(self.a, self.send).status_code, 409)
             self.assertEqual(self.post(self.a, self.checkout).status_code, 200)
             checkout.assert_called_once()
-        self.assertEqual(self.a.get('/api/account').json, before)
+        self.assertEqual(self.a.get('/api/account').json['balance'],600)
         self.post(self.a, '/api/auth/logout')
         login = self.post(self.a, '/api/auth/login', email=user['email'], password=self.password)
         self.assertTrue(login.json['user']['emailVerified'])
@@ -129,8 +130,13 @@ class EmailVerificationTests(unittest.TestCase):
             before = self.a.get('/api/account').json
             self.post(self.a, '/api/auth/logout')
         self.assertEqual(self.post(self.a, '/api/auth/login', email=legacy['email'], password=self.password).status_code, 200)
-        self.assertEqual(self.a.get('/api/account').json, before)
+        self.assertEqual(self.a.get('/api/account').status_code, 403)
         self.assertEqual(self.post(self.a, self.checkout).status_code, 403)
+        self.assertEqual(self.a.get('/api/productions/pc_1/files/page-1.png').status_code,403)
+        self.assertEqual(self.post(self.a, '/api/auth/logout').status_code, 200)
+        with patch.dict(os.environ, {'PANELPLAY_EMAIL_VERIFICATION':'disabled'}):
+            self.assertEqual(self.post(self.a, '/api/auth/login', email=legacy['email'], password=self.password).status_code, 200)
+            self.assertEqual(self.a.get('/api/account').json,before)
         claims = {'sub':'test-subject','name':'Test','email':'google@example.test'}
         with patch.object(google_login, 'consume', return_value={'target_user':None,'return_to':'/#profile'}), \
                 patch.object(google_login, 'verified_claims', return_value=claims):

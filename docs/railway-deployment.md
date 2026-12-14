@@ -46,7 +46,7 @@ RAILWAY_DEPLOYMENT_DRAINING_SECONDS=660
 
 在本机终端运行 `openssl rand -hex 32`，用输出填 `PANELPLAY_SESSION_SECRET`。再运行一次，作为独立的 `PANELPLAY_ADMIN_PASSWORD`，保存好管理员口令。
 
-Player 使用图片模型重绘已有分镜。模型配置名为 `PANELPLAY_IMAGE_MODEL`，当前值为 `gpt-image-2`。邮箱密码注册由 Player 自己处理，登录会话密钥使用 `PANELPLAY_SESSION_SECRET`。在 Resend 验证发件子域（例如 `mail.castmycomic.com`）后，在 Railway Variables 填发信密钥 `RESEND_API_KEY` 与 `PANELPLAY_EMAIL_FROM`（例如 `Cast My Comic <verify@mail.castmycomic.com>`）。先确认真实邮件送达，再把 `PANELPLAY_EMAIL_VERIFICATION` 设置为 `required`；缺少发信配置时先保留 `disabled`，不要阻断老用户。
+Player 使用图片模型重绘已有分镜。模型配置名为 `PANELPLAY_IMAGE_MODEL`，当前值为 `gpt-image-2`。邮箱密码注册由 Player 自己处理，登录会话密钥使用 `PANELPLAY_SESSION_SECRET`。在 Resend 验证发件子域（例如 `mail.castmycomic.com`）后，在 Railway Variables 填发信密钥 `RESEND_API_KEY` 与 `PANELPLAY_EMAIL_FROM`（例如 `Cast My Comic <verify@mail.castmycomic.com>`）。先确认真实邮件送达，再把 `PANELPLAY_EMAIL_VERIFICATION` 设置为 `required`；缺少发信配置时先保留 `disabled`，不要阻断邮箱登录。
 
 ## 第 5 步　启用 Google 登录
 

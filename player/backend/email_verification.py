@@ -15,8 +15,11 @@ from tenancy import hosted
 TTL = 600
 COOLDOWN = 60
 MAX_TRIES = 5
-REQUIRED_ENDPOINTS = frozenset({
-    'generate', 'rewrite', 'create_checkout', 'episode_cast', 'story_cast', 'create', 'revenge'
+# A password-authenticated pending session is only for finishing sign-in.
+# Keep support and privacy requests reachable even if email delivery fails.
+PENDING_ALLOWED = frozenset({
+    'send_email_code', 'verify_email_code', 'auth_logout',
+    'submit_feedback', 'account_deletion_request',
 })
 
 
@@ -35,13 +38,13 @@ def verified(db, user):
 
 
 def guard(user):
-    if not required() or request.endpoint not in REQUIRED_ENDPOINTS:
+    if not required() or request.endpoint in PENDING_ALLOWED:
         return None
     with auth.database() as db:
         if verified(db, user):
             return None
     return jsonify(code='email_verification_required',
-                   error='Verify your email before creating comics or buying credits.'), 403
+                   error='Verify your email to finish signing in.'), 403
 
 
 def _digest(*parts):

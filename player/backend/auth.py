@@ -292,7 +292,7 @@ def install(app):
             return jsonify(error='Sign in to continue.',loginUrl='/#login'),401
         if request.method not in {'GET','HEAD','OPTIONS'}:check_csrf()
         if path.endswith('/rewrite'):abort(404)
-        if user and request.method=='POST':return email_verification.guard(user)
+        if user and not (public_read or public_auth):return email_verification.guard(user)
 
     @app.teardown_request
     def clear_account_owner(_error):
