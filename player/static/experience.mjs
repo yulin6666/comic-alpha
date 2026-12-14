@@ -1,5 +1,5 @@
 import {photoNotice,photoConsent,photoJob,storageChoice} from './photo-privacy.mjs';
-import {setupPhotoLibrary,collectChoices,buildPhotoSettings} from './saved-photos.mjs';
+import {setupPhotoLibrary,collectChoices} from './saved-photos.mjs';
 import {googleButton,beginGoogle} from './auth-ui.mjs';
 import {setupRecoveryPanel} from './payments-ui.mjs';
 import {addAccountFeedback} from './account-feedback.mjs';
@@ -89,13 +89,10 @@ export async function castingView({main,api,state,token,notify,storyId}){
 
  };
 }
-export async function profileView({main,api,state,token,notify,refreshAccount,storyId}){
+export async function profileView({main,api,state,token,notify,refreshAccount}){
  const account=await api('/account');if(token!==state.route)return;
  main.innerHTML=`<div class="page-heading"><div><span class="eyebrow">YOUR ACCOUNT</span><h1>Your Story. Your Space.</h1><p>Your comics and credits stay with your account.</p></div><button class="btn" data-logout>Sign Out</button></div><div class="profile-grid"><div><form id="profile-form" class="panel"><div class="profile-avatar">${E(account.name.slice(0,1))}</div><h2>Your Profile</h2><p class="account-email">${E(state.user?.email)}</p><label class="field">Display name<input name="name" value="${E(account.name)}" maxlength="30" required autocomplete="nickname"></label><button class="btn primary" type="submit">Save Name</button></form>${state.user?.hasPassword===false?'<section class="panel password-panel"><h2>Signed in with Google</h2><p>Use your Google account to sign in. A PanelPlay password is not required.</p></section>':`<form id="password-form" class="panel password-panel"><h2>Change Password</h2><label class="field">Current password<input name="currentPassword" type="password" required maxlength="256" autocomplete="current-password"></label><label class="field">New password<input name="newPassword" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><p class="input-note">Use at least 12 characters. Changing it signs out other sessions.</p><p class="error-inline" id="password-error" role="alert" hidden></p><button class="btn" type="submit">Update Password</button></form>`}<section class="panel google-account"><h2>Google Sign-In</h2>${state.user?.googleLinked?'<span class="pill">Google connected</span><p>Continue with Google to return to this same account.</p>':`${state.googleEnabled?`<form id="connect-google-form"><label class="field">Current PanelPlay password<input name="currentPassword" type="password" maxlength="256" required autocomplete="current-password"></label>${googleButton(true,'Connect Google','connect-google')}<p class="input-note">Choose the Google account with the same email address. Your comics and credits stay here.</p><p id="google-link-error" class="error-inline" role="alert" hidden></p></form>`:'<p>Google sign-in is not available yet.</p>'}`}</section></div><section class="panel" id="account-recovery"></section></div>`;
- if(state.hosted&&state.user){
-  addAccountFeedback({main,api});const photos=buildPhotoSettings(main,api);
-  if(storyId==='saved-photos'){photos.focus({preventScroll:true});photos.scrollIntoView({block:'start'});}
- }
+ if(state.hosted&&state.user)addAccountFeedback({main,api});
  setupRecoveryPanel($('#account-recovery'),{api,account});
  if(state.oauthError){notify(state.oauthError);state.oauthError=null;}
  const connectForm=$('#connect-google-form');

@@ -36,6 +36,8 @@ export async function collectChoices(form,api,{active=()=>true}={}){
 export function setupPhotoLibrary(form,api,{defaults={}}={}){
  if(!form)return;
  const renderers=[];
+ let items=[];
+ const sync=(error='',deletedId)=>renderers.forEach(render=>render(error,deletedId));
  for(const role of photoRoles){
   const input=form.elements[role];
   if(!input)continue;
@@ -54,8 +56,7 @@ export function setupPhotoLibrary(form,api,{defaults={}}={}){
   const summary=el('summary','Choose from saved photos');
   const grid=el('div',null,'saved-photo-grid');
   const info=el('p','Checking for saved photos…','input-note');info.setAttribute('role','status');
-  const manage=el('a','Manage saved photos');manage.href='#profile/saved-photos';
-  details.append(summary,info,grid,manage);
+  details.append(summary,info,grid);
   box.append(field,chosen,details);
   if(input.closest('[data-photo-slot]'))parent.append(box);else location.after(box);
   const upload=input.closest('label');
@@ -72,7 +73,9 @@ export function setupPhotoLibrary(form,api,{defaults={}}={}){
   }
   clear.onclick=()=>{unset();details.open=true;summary.focus();};
   input.addEventListener('change',()=>{if(input.files.length)unset();});
-  renderers.push((items,error)=>{
+  let initialized=false;
+  renderers.push((error,deletedId)=>{
+   if(deletedId&&field.value===deletedId)unset();
    grid.replaceChildren();
    status(info,error||(!items.length?'You don’t have any saved photos yet.':''));
    for(const item of items.filter(item=>validId(item.id))){
@@ -82,44 +85,31 @@ export function setupPhotoLibrary(form,api,{defaults={}}={}){
     button.append(thumb,el('span',label));
     button.setAttribute('aria-label','Use photo saved '+label+' ('+(grid.children.length+1)+')');
     button.onclick=()=>select(item.id);
-    grid.append(button);
+    const tile=el('div',null,'saved-photo-tile');
+    button.className='saved-photo-use';
+    const remove=el('button','×','saved-photo-delete');
+    remove.type='button';remove.title='Delete saved photo';
+    remove.setAttribute('aria-label','Delete saved photo '+(grid.children.length+1));
+    remove.onclick=async()=>{
+     if(!confirm('Delete this photo from your account? Your finished comics stay as they are.'))return;
+     remove.disabled=true;
+     try{
+      await api('/photos/'+encodeURIComponent(item.id),{method:'DELETE'});
+      items=items.filter(photo=>photo.id!==item.id);
+      if(!form.isConnected)return;
+      sync('',item.id);status(info,'Photo deleted.');summary.focus();
+     }catch(error){status(info,error.message);remove.disabled=false;}
+    };
+    tile.append(button,remove);grid.append(tile);
    }
-   if(!field.value&&!input.files.length&&items.some(item=>item.id===defaults?.[role]))select(defaults[role]);
+   if(!initialized&&!field.value&&!input.files.length&&items.some(item=>item.id===defaults?.[role]))select(defaults[role]);
+   initialized=true;
   });
  }
- api('/photos').then(({items})=>{
-  if(form.isConnected)renderers.forEach(run=>run(items||[]));
+ api('/photos').then(result=>{
+  items=(result.items||[]).filter(item=>validId(item.id));
+  if(form.isConnected)sync();
  }).catch(error=>{
-  if(form.isConnected)renderers.forEach(run=>run([],error.message||'Could not load saved photos.'));
+  if(form.isConnected)sync(error.message||'Could not load saved photos.');
  });
-}
-
-export function buildPhotoSettings(main,api){
- const panel=el('section',null,'panel saved-photo-settings');
- panel.id='saved-photos';panel.tabIndex=-1;
- const help=el('p','Keep up to 12 private photos. Remove any photo to stop reusing it; finished comics are not changed.');
- const list=el('div',null,'saved-photo-grid');
- const message=el('p','Loading saved photos…','input-note');message.setAttribute('role','status');
- panel.append(el('h2','Saved Photos'),help,list,message);
- main.querySelector('.profile-grid > div')?.append(panel);
- const load=()=>api('/photos').then(({items})=>{
-  if(!panel.isConnected)return;
-  list.replaceChildren();
-  status(message,items.length?'':'You don’t have any saved photos yet.');
-  items.filter(item=>validId(item.id)).forEach((item,index)=>{
-   const cell=el('div',null,'saved-photo-tile');
-   const image=el('img');image.src=picture(item.id);image.alt='Saved photo '+(index+1);image.loading='lazy';
-   const remove=el('button','Delete photo','btn text danger');remove.type='button';
-   remove.setAttribute('aria-label','Delete saved photo '+(index+1));
-   remove.onclick=async()=>{
-    if(!confirm('Delete this photo from your account? You can still read your existing comics.'))return;
-    remove.disabled=true;
-    try{await api('/photos/'+encodeURIComponent(item.id),{method:'DELETE'});cell.remove();await load();status(message,'Saved photo deleted.');}
-    catch(error){status(message,error.message);remove.disabled=false;}
-   };
-   cell.append(image,el('span',displayDate(item)),remove);list.append(cell);
-  });
- }).catch(error=>{if(panel.isConnected)status(message,error.message);});
- load();
- return panel;
 }

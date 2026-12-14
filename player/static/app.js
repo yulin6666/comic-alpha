@@ -178,7 +178,6 @@ async function route(){
 }
 async function refreshAccount(accountValue){
  const member=state.authenticated&&!state.user?.emailVerificationRequired;
- $('#nav-saved-photos').hidden=!state.hosted||!member;
  $('#sign-in-link').hidden=!!member;$('.account-menu').hidden=!member;$('#nav-credit-link').hidden=!member;
  if(!member)return;
  try{const value=accountValue||await api('/account');$('#nav-balance').textContent=value.balance.toLocaleString('en-US');$('#nav-avatar').textContent=value.name.slice(0,1);$('#nav-name').textContent=value.name;$('#nav-email').textContent=state.user?.email||'';$('#nav-credit-link').title=value.balance.toLocaleString('en-US')+' credits';$('#nav-credit-link').setAttribute('aria-label',value.balance.toLocaleString('en-US')+' credits · View balance and history');}catch{}
