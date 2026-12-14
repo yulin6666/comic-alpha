@@ -91,7 +91,7 @@ def public_catalog():
         items.append({'id':slug,'title':source['title'],'category':details['category'],
                       'displayTitle':details.get('displayTitle',source['title']),'group':details.get('group','moving-on'),
                       'subtitle':details['subtitle'],'imageUrl':details.get('cover',f'/api/stories/{slug}/cover'),
-                      'href':f'#episode/{slug}'})
+                      'href':f'/stories/{slug}'})
     items.sort(key=lambda item:list(STORIES).index(item['id']))
     return {'items':items,'groups':copy.deepcopy(GROUPS)}
 

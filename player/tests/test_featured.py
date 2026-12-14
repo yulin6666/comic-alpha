@@ -254,6 +254,60 @@ class CatalogStoryTests(unittest.TestCase):
             storage.atomic_json(root/'storyboard.json',source)
             self.sources[slug]=source
 
+    @patch.dict(os.environ, {'PANELPLAY_MODE':'hosted','PANELPLAY_PUBLIC_URL':'http://localhost',
+                            'PANELPLAY_SESSION_SECRET':'s'*40,'PANELPLAY_ADMIN_PASSWORD':'test-password-admin',
+                            'OPENAI_API_KEY':'dummy'})
+    def test_search_html_sitemap_and_crawl_boundaries(self):
+        from xml.etree import ElementTree
+        client=app.create_app().test_client()
+        root='https://castmycomic.com'
+        home=client.get('/')
+        self.assertEqual(home.status_code,200)
+        self.assertNotIn('Set-Cookie',home.headers)
+        self.assertIn('<link rel="canonical" href="'+root+'/"',home.text)
+        self.assertIn('Interactive',home.text.title())
+        self.assertIn('application/ld+json',home.text)
+        self.assertEqual(home.text.count('<h1'),1)
+        for slug in featured.STORIES:
+            path='/stories/'+slug
+            self.assertIn('href="'+path+'"',home.text)
+            with client.get(path) as story:
+                self.assertEqual(story.status_code,200)
+                self.assertIn('<link rel="canonical" href="'+root+path+'"',story.text)
+                self.assertIn('Start reading',story.text)
+                self.assertIn('<img',story.text)
+                self.assertIn('twitter:card',story.text)
+                self.assertEqual(story.text.count('<h1'),1)
+                self.assertNotIn('PRIVATE-SCRIPT',story.text)
+                self.assertNotIn('sourceDraftId',story.text)
+                self.assertNotIn('P02-A',story.text)
+                self.assertNotIn('Set-Cookie',story.headers)
+                self.assertNotIn('X-Robots-Tag',story.headers)
+        self.assertEqual(client.get('/stories/missing-story').status_code,404)
+        self.assertEqual(client.get('/stories/cheap-ex/').status_code,308)
+        self.assertEqual(client.get('/stories').status_code,308)
+        self.assertEqual(client.post('/stories/cheap-ex').status_code,401)
+        sitemap=client.get('/sitemap.xml')
+        self.assertEqual(sitemap.status_code,200)
+        self.assertEqual(sitemap.mimetype,'application/xml')
+        urls=[i.text for i in ElementTree.fromstring(sitemap.data).findall('.//{*}loc')]
+        self.assertEqual(set(urls),{root+'/',root+'/how-it-works',
+                                   *(root+'/stories/'+slug for slug in featured.STORIES)})
+        self.assertEqual(len(urls),len(set(urls)))
+        robots=client.get('/robots.txt')
+        self.assertEqual(robots.status_code,200)
+        self.assertEqual(robots.mimetype,'text/plain')
+        self.assertIn('User-agent: OAI-SearchBot',robots.text)
+        self.assertIn('Disallow: /admin',robots.text)
+        self.assertIn('Sitemap: '+root+'/sitemap.xml',robots.text)
+        self.assertEqual(client.get('/how-it-works').status_code,200)
+        private=client.get('/api/productions')
+        self.assertEqual(private.status_code,401)
+        self.assertEqual(private.headers['X-Robots-Tag'],'noindex')
+        self.assertEqual(client.get('/api/stories/cheap-ex').headers['X-Robots-Tag'],'noindex')
+        with client.get('/api/stories/cheap-ex/pages/P01/image') as media:
+            self.assertNotIn('X-Robots-Tag',media.headers)
+
     def test_only_approved_stories_are_public_with_distinct_previews_and_summaries(self):
         anonymous=app.create_app().test_client()
         catalog=anonymous.get('/api/catalog').get_json()['items']

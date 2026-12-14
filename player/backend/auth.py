@@ -281,6 +281,12 @@ def install(app):
     def account_guard():
         path=request.path
         if path.startswith(('/static/','/admin')) or path=='/api/health':return None
+        # These GETs contain only curated, public marketing content. Do not set
+        # session cookies or read account data just because a crawler visits.
+        if request.method in {'GET','HEAD'} and request.endpoint in {
+            'home','search_catalog','search_story','search_guide','search_robots','search_sitemap'
+        }:
+            return None
         if path=='/api/ops/summary' and request.method in {'GET','HEAD'}:return None
         if path=='/api/payments/webhook' and request.method=='POST':return None
         user=current_user();g.user=user

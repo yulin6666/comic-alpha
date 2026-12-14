@@ -1,0 +1,56 @@
+<div class="episode-heading">
+  <a class="back" href="/">Back to Home</a>
+  <div><span class="eyebrow">THE OPENING · FREE PREVIEW</span>
+    <h1>{{ episode.title }}</h1><p>{{ episode.description }}</p>
+  </div>
+  <span class="pill">Free Opening</span>
+</div>
+{% set intro = episode.introduction %}
+<section class="story-introduction" aria-labelledby="story-intro-title">
+  <div class="story-intro-heading">
+    <h2 id="story-intro-title">Before the first scene</h2>
+    {% if intro and intro.genre %}<span class="story-genre">{{ intro.genre }}</span>{% endif %}
+  </div>
+  {% if intro %}
+  <div class="story-intro-copy">{% for paragraph in intro.paragraphs %}<p>{{ paragraph }}</p>{% endfor %}</div>
+  <dl class="story-cast">
+    {% for character in intro.characters %}
+    <div><dt>{{ character.name }}</dt><dd>{{ character.role }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+  <a class="story-start" href="#comic-opening" data-start-reading>Start reading ↓</a>
+</section>
+<section class="episode-reader" id="comic-opening" aria-label="Comic opening">
+  <div class="canvas episode-canvas" tabindex="-1">
+    <img class="episode-image" src="{{ episode.pages[0].imageUrl }}" alt="{{ episode.title }} opening comic page" fetchpriority="high">
+  </div>
+  {% if episode.choices %}
+  <section class="reader-choices" aria-label="Your next move">
+    <div class="reader-choice-heading"><strong>What will you do next?</strong></div>
+    <div class="reader-choice-grid">
+      {% for choice in episode.choices %}
+      <div class="btn reader-choice"><span>{{ choice.id }}</span>{{ choice.text }}</div>
+      {% endfor %}
+    </div>
+    <noscript><p>Enable JavaScript to choose your next move and personalize this story.</p></noscript>
+  </section>
+  {% endif %}
+  {% if episode.openingDialogue %}
+  <details class="opening-transcript">
+    <summary>Read the dialogue as text</summary>
+    <ol>
+      {% for panel in episode.openingDialogue %}
+      {% if panel %}
+      <li value="{{ loop.index }}"><strong>Panel {{ loop.index }}</strong>
+        {% for line in panel %}
+        <p><b>{{ line.speaker or ('Text message' if line.kind == 'message' else 'Narration') }}:</b> {{ line.text }}</p>
+        {% endfor %}
+      </li>
+      {% endif %}
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+  <p class="episode-note">Choose your move, add two photos and draw your version from the first scene. <a href="{{ guide }}">How it works</a></p>
+</section>

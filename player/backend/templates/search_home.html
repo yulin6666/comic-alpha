@@ -1,0 +1,39 @@
+<section class="discovery-hero" aria-labelledby="home-title">
+  <div class="discovery-copy">
+    <span class="eyebrow">INTERACTIVE COMICS, STARRING YOU</span>
+    <h1 id="home-title">Star in your own<br><em>interactive comic.</em></h1>
+    <p>Cast My Comic turns two photos into the lead and co-star of an interactive comic. Read a free opening, choose what happens next, then create your own edition.</p>
+    <a class="btn primary large" href="#choose-stories">Find My Story ↓</a>
+    <a class="discovery-note" href="{{ guide }}">How it works: free openings and personalized pages</a>
+  </div>
+  {% if hero %}
+  <a class="discovery-art" href="/stories/{{ hero.id }}" aria-label="Read {{ hero.title }}">
+    <img src="{{ hero.imageUrl }}" alt="{{ hero.title }} cover" width="640" height="854" fetchpriority="high">
+  </a>
+  {% endif %}
+</section>
+<div class="direct-series" id="choose-stories">
+  {% for group in groups if group.stories %}
+  <section class="mood-stories">
+    <div class="mood-section-heading"><div>
+      <span class="eyebrow">{{ group.hint }}</span><h2>{{ group.title }}</h2><p>{{ group.description }}</p>
+    </div></div>
+    <div class="story-grid">
+      {% for story in group.stories %}
+      <article class="catalog-story">
+        <a class="catalog-link" href="/stories/{{ story.id }}">
+          <div class="catalog-art"><img src="{{ story.imageUrl }}" alt="{{ story.title }} cover" width="640" height="854" loading="lazy"></div>
+          <div class="catalog-copy">
+            <span class="catalog-category">{{ story.category }}</span>
+            <h3>{{ story.title }}</h3><p>{{ story.subtitle }}</p>
+            <span class="catalog-action">Read the free opening ↗</span>
+          </div>
+        </a>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <section class="empty"><h2>New stories are on the way.</h2></section>
+  {% endfor %}
+</div>

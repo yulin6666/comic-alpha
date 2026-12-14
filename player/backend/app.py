@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import zipfile
 from urllib.parse import urlsplit
-from flask import Flask, Request, g, jsonify, request, send_file
+from flask import Flask, Request, g, jsonify, redirect, request, send_file
 from werkzeug.exceptions import HTTPException
 from hosted_settings import image_settings
 import auth
@@ -25,6 +25,8 @@ import naming
 import payments
 import ops_incidents
 import recovery
+import search_discovery
+import search_pages
 import stripe
 from tenancy import hosted
 from hosted_settings import image_settings
@@ -87,6 +89,11 @@ def create_app():
         response.headers['Referrer-Policy']='same-origin'
         if request.path.startswith('/api/'):
             response.headers['Cache-Control']='no-store'
+        if ((request.path.startswith(('/api/','/auth/','/admin')) and not search_discovery.is_opening_media())
+                or request.path in {'/access','/login','/register','/static/index.html'}):
+            response.headers['X-Robots-Tag']='noindex'
+        if not hosted() and not request.path.startswith('/static/'):
+            response.headers['X-Robots-Tag']='noindex'
         if (response.status_code >= 500 and not getattr(g, 'expected_payment_decline', False)
                 and request.endpoint not in {'operator_summary', 'health'}):
             kind = {
@@ -120,7 +127,29 @@ def create_app():
 
     @app.get('/')
     def home():
-        return app.send_static_file('index.html')
+        return search_pages.render_home() if hosted() else app.send_static_file('index.html')
+
+    @app.get('/stories', strict_slashes=False)
+    def search_catalog():
+        return redirect('/#stories',code=308)
+
+    @app.get('/stories/<path:slug>')
+    def search_story(slug):
+        if slug.endswith('/') and slug[:-1] in featured.STORIES:
+            return redirect('/stories/'+slug[:-1],code=308)
+        return search_pages.render_story(slug)
+
+    @app.get('/how-it-works')
+    def search_guide():
+        return search_discovery.guide()
+
+    @app.get('/robots.txt')
+    def search_robots():
+        return search_discovery.robots()
+
+    @app.get('/sitemap.xml')
+    def search_sitemap():
+        return search_discovery.sitemap()
 
     @app.post('/api/privacy/report')
     def privacy_report():

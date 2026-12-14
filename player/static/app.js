@@ -9,7 +9,7 @@ const $=(selector,root=document)=>root.querySelector(selector);
 const E=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const countLabel=(n,word)=>`${n} ${word}${n===1?'':'s'}`;
 const main=$('#main');
-const state={work:null,page:0,reader:null,route:0,timer:null,photoURLs:[],photoSession:null,authenticated:false};
+const state={firstRoute:true,work:null,page:0,reader:null,route:0,timer:null,photoURLs:[],photoSession:null,authenticated:false};
 const labels={ready:'Cast ready',queued:'Queued',generating:'Drawing',writing:'Preparing your story',completed:'Comic saved',partial:'Your first pages are ready',failed:'Ready to retry',interrupted:'Ready to continue'};
 const busy=work=>['queued','generating','writing'].includes(work?.status);
 let toastTimer;
@@ -28,7 +28,7 @@ async function api(path,options={}){
 const jsonPost=(path,body,method='POST')=>api(path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 async function gallery(token){
  const data=await api('/productions');if(token!==state.route)return;
- main.innerHTML=`<div class="page-heading"><div><span class="eyebrow">YOUR COMIC COLLECTION</span><h1>Your Comics. Your Comebacks.</h1><p>Continue your story, explore another ending, and keep every high point.</p></div><span class="pill neutral">${countLabel(data.items.length,'comic')}</span></div><div class="library-actions"><a class="btn primary" href="#home">Choose a Story</a></div>${data.items.length?`<div class="library-grid">${data.items.map(item=>`<a class="book-card" href="#work/${E(item.id)}"><div class="book-art">${item.thumbnail?`<img src="${E(item.thumbnail)}" alt="${E(item.title)} comic cover" loading="lazy">`:artwork(item.scenario||'ex')}</div><div class="card-copy"><h2>${E(item.title)}</h2><div class="book-status"><span class="pill">${E(labels[item.status]||'Saved')}</span></div><p>${countLabel(item.completedPages,'page')} drawn · ${item.routePageCount?`Each path: ${item.routePageCount} pages`:`${item.pageCount} pages`}</p><div class="card-meta"><span>All pages and versions saved</span><strong>Continue Reading</strong></div></div></a>`).join('')}</div>`:`<section class="empty"><h2>Your first comeback starts here.</h2><p>Read the opening, choose your move, then upload photos to take the lead.</p><a class="btn primary" href="#home">Choose a Story</a></section>`}`;
+ main.innerHTML=`<div class="page-heading"><div><span class="eyebrow">YOUR COMIC COLLECTION</span><h1>Your Comics. Your Comebacks.</h1><p>Continue your story, explore another ending, and keep every high point.</p></div><span class="pill neutral">${countLabel(data.items.length,'comic')}</span></div><div class="library-actions"><a class="btn primary" href="/">Choose a Story</a></div>${data.items.length?`<div class="library-grid">${data.items.map(item=>`<a class="book-card" href="#work/${E(item.id)}"><div class="book-art">${item.thumbnail?`<img src="${E(item.thumbnail)}" alt="${E(item.title)} comic cover" loading="lazy">`:artwork(item.scenario||'ex')}</div><div class="card-copy"><h2>${E(item.title)}</h2><div class="book-status"><span class="pill">${E(labels[item.status]||'Saved')}</span></div><p>${countLabel(item.completedPages,'page')} drawn · ${item.routePageCount?`Each path: ${item.routePageCount} pages`:`${item.pageCount} pages`}</p><div class="card-meta"><span>All pages and versions saved</span><strong>Continue Reading</strong></div></div></a>`).join('')}</div>`:`<section class="empty"><h2>Your first comeback starts here.</h2><p>Read the opening, choose your move, then upload photos to take the lead.</p><a class="btn primary" href="/">Choose a Story</a></section>`}`;
 }
 function requestLogin(){
  const next=location.hash;
@@ -70,7 +70,7 @@ function workPanel(work){
  const missing=plannedIndices().filter(i=>!work.pages[String(i)]?.versions?.length),allMissing=work.source.pages.length-count;
  const roles=work.experience==='episode-recast'?['female','male']:['male','female'];
  const cost=count=>['local-demo','hosted-beta'].includes(work.creditMode)?` · ${count*300} credits`:'';
- return `<section class="panel"><span class="eyebrow">YOUR CAST</span><h2>Your cast is ready. Let’s begin.</h2>${roles.map((role,i)=>`<div class="saved-character">${work.characters[role].photoUrl?`<img src="${E(work.characters[role].photoUrl)}" alt="${i===0?'First character':'Second character'} photo">`:''}<div><small>${work.experience==='episode-recast'?(i?'Your co-star':'You · The lead'):`Character ${i+1}`}</small><p>${E(work.characters[role].name)}</p></div></div>`).join('')}${characterNamesHTML(work,roles,running)}${progressPanel(work)}${workPhotosHTML(work,running)}<div class="actions vertical"><button class="btn primary wide" id="generate-missing" ${running?'disabled':''}>${running?'Drawing…':(work.pages[String(state.page)]?.versions?.length?'Redraw This Page':'Draw This Page')+cost(1)}</button>${missing.length>1?`<button class="btn wide" id="generate-route" ${running?'disabled':''}>Draw Chosen Path · ${missing.length} pages${cost(missing.length)}</button>`:''}${allMissing>0?`<button class="btn text wide" id="generate-all" ${running?'disabled':''}>Draw Remaining Story · ${allMissing} pages${cost(allMissing)}</button>`:''}<button class="btn wide" data-export="route" ${count?'':'disabled'}>Download This Path · ZIP</button><button class="btn wide" data-export="all" ${count?'':'disabled'}>Download All Drawn Branches · ZIP</button></div><p class="input-note">This path includes the pages you have read. All branches include every illustrated choice. Downloads never include your original photos.</p><a class="btn text" href="#episode/${E(work.episodeId||'cheap-ex')}">Read the Opening Again</a><button class="btn text danger" id="delete-work" ${running?'disabled':''}>Delete Comic</button></section>`;
+ return `<section class="panel"><span class="eyebrow">YOUR CAST</span><h2>Your cast is ready. Let’s begin.</h2>${roles.map((role,i)=>`<div class="saved-character">${work.characters[role].photoUrl?`<img src="${E(work.characters[role].photoUrl)}" alt="${i===0?'First character':'Second character'} photo">`:''}<div><small>${work.experience==='episode-recast'?(i?'Your co-star':'You · The lead'):`Character ${i+1}`}</small><p>${E(work.characters[role].name)}</p></div></div>`).join('')}${characterNamesHTML(work,roles,running)}${progressPanel(work)}${workPhotosHTML(work,running)}<div class="actions vertical"><button class="btn primary wide" id="generate-missing" ${running?'disabled':''}>${running?'Drawing…':(work.pages[String(state.page)]?.versions?.length?'Redraw This Page':'Draw This Page')+cost(1)}</button>${missing.length>1?`<button class="btn wide" id="generate-route" ${running?'disabled':''}>Draw Chosen Path · ${missing.length} pages${cost(missing.length)}</button>`:''}${allMissing>0?`<button class="btn text wide" id="generate-all" ${running?'disabled':''}>Draw Remaining Story · ${allMissing} pages${cost(allMissing)}</button>`:''}<button class="btn wide" data-export="route" ${count?'':'disabled'}>Download This Path · ZIP</button><button class="btn wide" data-export="all" ${count?'':'disabled'}>Download All Drawn Branches · ZIP</button></div><p class="input-note">This path includes the pages you have read. All branches include every illustrated choice. Downloads never include your original photos.</p><a class="btn text" href="/stories/${E(work.episodeId||'cheap-ex')}">Read the Opening Again</a><button class="btn text danger" id="delete-work" ${running?'disabled':''}>Delete Comic</button></section>`;
 }
 function paginationHTML(){
  const work=state.work,total=work.source.routePageCount||work.source.pages.length;
@@ -151,15 +151,28 @@ function schedulePoll(){
 }
 async function route(){
  const token=++state.route;clearTimeout(state.timer);state.photoURLs.forEach(URL.revokeObjectURL);state.photoURLs=[];state.work=null;state.reader=null;state.page=0;
- const [name,identity]=(location.hash.slice(1)||'home').split('/');
+ const physical=location.pathname.match(/^\/stories\/([a-z0-9-]+)\/?$/)?.[1];
+ const legacy=location.hash.match(/^#episode\/([a-z0-9-]+)$/)?.[1];
+ // Retain links shared before the clean public story URLs existed.
+ if(legacy&&legacy!=='rain'){location.replace('/stories/'+legacy);return;}
+ const hash=location.hash.slice(1);
+ const opening=physical&&(!hash||hash==='comic-opening'||hash==='main');
+ const [name,identity]=(opening?'episode/'+physical:(hash==='main'?'home':hash||'home')).split('/');
  const privateRoute=['cast','works','work','profile','coins'].includes(name);
+ if(physical&&(privateRoute||['login','signup','recover','verify'].includes(name))){
+  // The private single-page app remains on original root hash routes.
+  // Do not reload or lose the choice the reader made on the story page.
+  history.replaceState(null,'','/'+location.hash);
+ }
+ const retainPublicFirstView=state.firstRoute&&(name==='home'||opening)&&!!main.querySelector('h1');
+ state.firstRoute=false;
  if((privateRoute||name==='verify')&&!state.authenticated){requestLogin();return;}
  if(state.user?.emailVerificationRequired&&(privateRoute||['login','signup','recover'].includes(name))){
   requestVerification(state,privateRoute?location.hash:state.afterVerification);return;
  }
  if(['new','demo','story'].includes(name)){location.replace('#episode');return;}
  document.querySelectorAll('[data-nav]').forEach(link=>{const active=link.dataset.nav===(['work','works'].includes(name)?'works':['episode','cast','stories'].includes(name)?'episode':name);link.classList.toggle('active',active);if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
- main.innerHTML='<div class="loading" role="status">Opening your story…</div>';
+ if(!retainPublicFirstView)main.innerHTML='<div class="loading" role="status">Opening your story…</div>';
  try{
   const ctx={main,api,state,token,notify,refreshAccount,storyId:identity};
   if(['login','signup','recover'].includes(name)){if(state.authenticated&&name!=='recover'){location.replace('#works');return;}authView(ctx,name);}
@@ -174,7 +187,7 @@ async function route(){
    if(work.reading?.route?.length){const indices=work.reading.route.map(id=>work.source.interaction?work.source.interaction.pageIds.indexOf(id):Number(id));if(indices.every(i=>Number.isInteger(i)&&i>=0&&i<work.source.pages.length)){state.reader.history=indices.slice(0,-1);state.reader.index=indices.at(-1);}}
    state.page=state.reader.index;renderWork();schedulePoll();persistReading();
   }else{await homeView(ctx);if(name==='stories'&&token===state.route){const heading=$('#choose-stories .mood-section-heading h2')||$('#catalog-title');heading.tabIndex=-1;heading.focus({preventScroll:true});$('#choose-stories').scrollIntoView({block:'start'});}}
- }catch(error){if(token!==state.route||(name!=='verify'&&location.hash==='#verify'&&state.user?.emailVerificationRequired))return;main.innerHTML=`<section class="empty" role="alert"><h2>Unable to Open This Page</h2><p>${E(error.message)}</p><div class="actions center-actions"><button class="btn primary" id="retry">Try Again</button><a class="btn" href="#home">Back to Home</a></div></section>`;$('#retry').onclick=route;}
+ }catch(error){if(token!==state.route||(name!=='verify'&&location.hash==='#verify'&&state.user?.emailVerificationRequired))return;if(retainPublicFirstView){notify(error.message);return;}main.innerHTML=`<section class="empty" role="alert"><h2>Unable to Open This Page</h2><p>${E(error.message)}</p><div class="actions center-actions"><button class="btn primary" id="retry">Try Again</button><a class="btn" href="/">Back to Home</a></div></section>`;$('#retry').onclick=route;}
 }
 async function refreshAccount(accountValue){
  const member=state.authenticated&&!state.user?.emailVerificationRequired;
@@ -187,7 +200,7 @@ window.addEventListener('pagehide',()=>{state.photoSession=null;state.photoURLs.
 window.addEventListener('pageshow',event=>{if(event.persisted)route();});
 $('#logout').onclick=logout;
 document.addEventListener('click',event=>{if(event.target.closest('[data-logout]'))logout();});
-window.addEventListener('hashchange',()=>{document.querySelector('.account-menu').open=false;route();window.scrollTo(0,0);});
+window.addEventListener('hashchange',()=>{if(['#main','#comic-opening'].includes(location.hash))return;document.querySelector('.account-menu').open=false;route();window.scrollTo(0,0);});
 document.addEventListener('click',event=>{const menu=document.querySelector('.account-menu');if(menu.open&&!menu.contains(event.target))menu.open=false;});
 document.addEventListener('keydown',event=>{const menu=document.querySelector('.account-menu');if(event.key==='Escape'&&menu.open){menu.open=false;menu.querySelector('summary').focus();}});
 api('/config').then(async config=>{Object.assign(state,config);document.querySelector('footer div span').textContent='Fictional stories';await refreshAccount();}).catch(error=>notify(error.message)).finally(route);
