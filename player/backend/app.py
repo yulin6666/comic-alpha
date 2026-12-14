@@ -19,6 +19,7 @@ import reading
 import account
 import featured
 import opening_lettering
+import opening_redraw
 import presentation
 import naming
 import payments
@@ -180,6 +181,11 @@ def create_app():
 
     def public_opening_image(identity,story_id=None):
         result=featured.image(identity,story_id,lettered=True)
+        if isinstance(result,opening_redraw.Redraw):
+            response=send_file(io.BytesIO(result.data),mimetype='image/webp',conditional=False,
+                               download_name='opening.webp')
+            response.headers['X-Opening-Art']='approved-ai-redraw'
+            return response
         if isinstance(result,bytes):
             encoded=request.accept_encodings['gzip']>0
             if encoded:result=opening_lettering.compressed(result)

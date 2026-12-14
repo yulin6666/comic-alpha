@@ -12,6 +12,7 @@ from tenancy import hosted
 import presentation
 import naming
 import opening_lettering
+import opening_redraw
 from story_details import introduction, STORIES, GROUPS
 
 EPISODE_ID='rain'
@@ -123,7 +124,10 @@ def image(identity,story=None,*,lettered=False):
     if not filename:raise FileNotFoundError('This page is being prepared. Please come back soon.')
     original=storage.safe_file('storyboards',source['id'],filename)
     edition=opening_lettering.edition(source,identity,story_id(source)) if lettered else None
-    return (opening_lettering.render(edition,original) if edition else None) or original
+    if edition:
+        return (opening_redraw.approved(edition,original)
+                or opening_lettering.render(edition,original) or original)
+    return original
 
 
 def cast(form,files,story=None):

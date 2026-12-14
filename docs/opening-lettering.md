@@ -20,3 +20,19 @@ compare the immutable opening storyboard to the actually published page,
 verify panel boundaries, and mark already-visible lines `typeset: false`.
 Keep plot, dialogue wording, artwork, and choice IDs untouched. Check the
 mobile image and transcript before publication.
+
+## AI-redrawn opening assets
+
+An approved opening redraw, when available, is served as WebP instead of the
+fallback lettering SVG. `player/backend/opening_renders/manifest.json` pins its
+generator model and SHA-256, alongside the source-art and source-script
+digests. The server rechecks those bindings. An absent, mismatched, invalid, or
+unapproved asset falls back safely. Only the free P01 media route uses these
+files, not a catalogue cover, template, or paid edition.
+
+Keep redraw candidates and casting references outside the repository until
+review. Use original fictional adult designs, not customer photos or
+third-party likenesses. For each public asset, check the visual order and
+number of panels, dialogue against the storyboard, speech-balloon speaker
+tails and readability, salient prop numbers/messages, and handheld layout.
+The text transcript remains available for accessibility and text comparison.
