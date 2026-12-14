@@ -38,7 +38,7 @@ def verified(db, user):
 
 
 def guard(user):
-    if not required() or request.endpoint in PENDING_ALLOWED:
+    if not required() or request.endpoint is None or request.endpoint in PENDING_ALLOWED:
         return None
     with auth.database() as db:
         if verified(db, user):
