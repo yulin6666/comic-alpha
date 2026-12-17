@@ -147,3 +147,11 @@ main{width:min(1200px,calc(100% - 48px));margin:0 auto;padding:32px 0 56px;min-h
 .search-guide .discovery-example a.btn{color:var(--ink);text-decoration:none;margin-top:.6rem}
 .input-note .text-link,.episode-note>a{color:var(--gold);text-decoration:underline;text-underline-offset:3px}
 @media(max-width:530px){.discovery-example{grid-template-columns:1fr}.discovery-example>a{max-width:150px}}
+
+/* The Promotion Dinner's public, text-only first-choice sample. */
+.reader-preview-hint,.choice-preview small{color:var(--muted);font-size:13px;line-height:1.5}
+.reader-choice[aria-pressed="true"]{background:#452132;border-color:var(--accent)}
+.choice-preview{margin-top:16px;padding:16px;background:var(--raised);border-left:3px solid var(--accent);border-radius:0 10px 10px 0}
+.choice-preview h3{margin:6px 0;font-size:19px;line-height:1.35}
+.choice-preview p{margin:0 0 14px;line-height:1.6}
+.choice-preview small{display:block;margin-top:8px}

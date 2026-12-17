@@ -27,7 +27,7 @@
   </div>
   {% if episode.choices %}
   <section class="reader-choices" aria-label="Your next move">
-    <div class="reader-choice-heading"><strong>What will you do next?</strong></div>
+    <div class="reader-choice-heading"><strong>What will you do next?</strong>{% if episode.choicePreview %}<span class="reader-preview-hint">Try a choice free. No account or photos.</span>{% endif %}</div>
     <div class="reader-choice-grid">
       {% for choice in episode.choices %}
       <div class="btn reader-choice"><span>{{ choice.id }}</span>{{ choice.text }}</div>

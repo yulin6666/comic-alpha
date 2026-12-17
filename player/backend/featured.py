@@ -99,6 +99,30 @@ def public_catalog(*, include_openings=False):
     return {'items':items,'groups':copy.deepcopy(GROUPS)}
 
 
+
+# A deliberately small, authored preview. It uses the public opening's premise,
+# not the private branch assets or scripts. If the opening choices change, fall
+# back to the standard flow instead of showing a mismatched consequence.
+_PROMOTION_PREVIEW = {
+    'A': ('Verify my invitation first.', 'Her name is still on the list.',
+          'Zoe asks the coordinator to check the guest list. He turns the clipboard toward her: Zoe Vega. '
+          'Then he looks from the list to Lila. “I was told you weren’t coming.”'),
+    'B': ('Read her false cancellation first.', 'The text puts Lila on the spot.',
+          'Zoe opens Lila’s text and shows the coordinator: “IT’S OFF. DON’T COME.” '
+          'He reads the timestamp, then turns to Lila. “Why did you tell her the dinner was canceled?”'),
+}
+
+
+def opening_choice_preview(slug, choices):
+    if slug != 'promotion-dinner' or len(choices) != len(_PROMOTION_PREVIEW):
+        return {}
+    if {choice['id']: choice['text'] for choice in choices} != {
+        key: values[0] for key, values in _PROMOTION_PREVIEW.items()
+    }:
+        return {}
+    return {key: {'title': values[1], 'text': values[2]} for key, values in _PROMOTION_PREVIEW.items()}
+
+
 def public_episode(identity=None):
     source=book(identity);ids=page_ids(source);slug=story_id(source)
     graph=presentation.graph(source.get('interaction'))
@@ -108,6 +132,7 @@ def public_episode(identity=None):
     cast=characters(source)
     intro=introduction(source['title'])
     lettered=opening_lettering.edition(source,start,slug)
+    preview=opening_choice_preview(slug, choices)
     return {'id':slug,'title':presentation.title(source['title']),'episodeNumber':1,
             'description':intro['teaser'] if intro else 'A rainy reunion. One devastating text. This time, you decide how the past ends.',
             'introduction':introduction(source['title']),
@@ -116,7 +141,8 @@ def public_episode(identity=None):
             'pages':[{'id':start,'title':'The Opening',
                       'imageUrl':f'/api/stories/{slug}/pages/{start}/image' if slug in STORIES else f'/api/episode/pages/{start}/image'}],
             'characters':{role:{**value,'name':presentation.label(value['name'])} for role,value in cast.items()},
-            **({'openingDialogue':opening_lettering.transcript(lettered)} if lettered else {})}
+            **({'openingDialogue':opening_lettering.transcript(lettered)} if lettered else {}),
+            **({'choicePreview':preview} if preview else {})}
 
 
 def image(identity,story=None,*,lettered=False):

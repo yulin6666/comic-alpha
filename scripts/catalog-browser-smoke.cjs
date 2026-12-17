@@ -27,7 +27,7 @@ for i,(slug,details) in enumerate(STORIES.items(),1):
        'pages':[{'title':node,'rows':[{'height':180,'panels':[{'text':'Private fixture script'}]}]} for node in ids],
        'originals':{str(n):f'page-{n+1}.png' for n in range(3)},
        'interaction':{'version':1,'startPageId':'P01','pageIds':ids,'nodes':{
-          'P01':{'ending':False,'choices':[{'id':'A','text':'Ask for the truth.','targetPageId':'P02-A'},{'id':'B','text':'Show the evidence.','targetPageId':'P02-B'}]},
+          'P01':{'ending':False,'choices':[{'id':'A','text':'Verify my invitation first.' if slug=='promotion-dinner' else 'Ask for the truth.','targetPageId':'P02-A'},{'id':'B','text':'Read her false cancellation first.' if slug=='promotion-dinner' else 'Show the evidence.','targetPageId':'P02-B'}]},
           'P02-A':{'ending':True,'choices':[]},'P02-B':{'ending':True,'choices':[]}}}}
  for name in book['originals'].values():Image.new('RGB',(120,180),(i*13,30,50)).save(root/name)
  storage.atomic_json(root/'storyboard.json',book);pins[slug]=identity
@@ -65,6 +65,23 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
     if(width===390||width===1440)await page.screenshot({path:path.join(out,`opening-${item.id}-${width}.png`)});
    }
   }
+  // The homepage's public series link leads to a genuine no-account sample.
+  await page.goto(base+'/stories/promotion-dinner');
+  const a=page.getByRole('button',{name:/Verify my invitation first/}),b=page.getByRole('button',{name:/Read her false cancellation first/});
+  await a.click();
+  const preview=page.locator('#choice-preview');
+  assert.match(await preview.innerText(),/Her name is still on the list/);
+  assert.equal(await a.getAttribute('aria-pressed'),'true');
+  assert.equal(new URL(page.url()).pathname,'/stories/promotion-dinner');
+  await b.click();
+  assert.match(await preview.innerText(),/The text puts Lila on the spot/);
+  assert.equal(await b.getAttribute('aria-pressed'),'true');
+  assert.equal(new URL(page.url()).hash,'');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'choice-preview-title');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  await page.getByRole('button',{name:'Make This Story Mine',exact:true}).click();
+  await page.waitForURL(/#login$/);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('panelplay:episode:promotion-dinner'))),['P01','P02-B']);
   // A decision in another story must not unlock this one's casting form.
   await page.goto(base+'/#episode/cheap-ex');await page.locator('[data-episode-choice="1"]').click();await page.waitForURL(/#login$/);
   await page.getByRole('link',{name:'Create Account',exact:true}).click();await page.locator('[name=name]').fill('Fixture reader');await page.locator('[name=email]').fill('four-stories@example.test');await page.locator('[name=password]').fill('fixture-password-12345');await page.getByRole('button',{name:'Create Account',exact:true}).click();await page.locator('#episode-cast-form').waitFor();assert.equal(new URL(page.url()).hash,'#cast/cheap-ex');
@@ -72,7 +89,7 @@ storage.atomic_json(Path(sys.argv[1])/'player-catalog.json',pins)`;
   let generated=0;
   await page.route('**/api/productions/*/generate',async route=>{const upload=route.request().postDataBuffer().toString('latin1');assert.match(upload,/name="pages"\r\n\r\n\[0\]/);assert.match(upload,/name="selfPhoto"; filename=/);assert.match(upload,/name="opponentPhoto"; filename=/);generated++;const work=await (await context.request.get(route.request().url().replace(/\/generate$/,''))).json();await route.fulfill({status:202,json:work});});
   for(const item of catalog){
-   await page.goto(base+'/'+item.href);await page.locator('[data-episode-choice="1"]').click();await page.locator('#episode-cast-form').waitFor();
+   await page.goto(base+'/'+item.href);await page.locator('[data-episode-choice="1"]').click();if(item.id==='promotion-dinner')await page.getByRole('button',{name:'Make This Story Mine',exact:true}).click();await page.locator('#episode-cast-form').waitFor();
    assert.equal(new URL(page.url()).hash,'#cast/'+item.id);await page.reload();await page.locator('#episode-cast-form').waitFor();
    const episode=await (await context.request.get(base+'/api/stories/'+item.id)).json();assert.equal(await page.locator('[name=selfName]').inputValue(),episode.characters.self.name);assert.equal(await page.locator('[name=opponentName]').inputValue(),episode.characters.opponent.name);
    const photo=path.join(data,'storyboards',pins[item.id],'page-1.png');await page.locator('[name=selfPhoto]').setInputFiles(photo);await page.locator('[name=opponentPhoto]').setInputFiles(photo);await page.locator('.has-photo').first().waitFor();

@@ -254,6 +254,33 @@ class CatalogStoryTests(unittest.TestCase):
             storage.atomic_json(root/'storyboard.json',source)
             self.sources[slug]=source
 
+    def test_only_promotion_dinner_exposes_an_authored_text_choice_preview(self):
+        slug='promotion-dinner'
+        story=self.sources[slug]
+        path=storage.folder('storyboards',story['id'])/'storyboard.json'
+        options=story['interaction']['nodes']['P01']['choices']
+        for choice,label in zip(options,['Verify my invitation first.','Read her false cancellation first.']):
+            choice['text']=label
+        storage.atomic_json(path,story)
+        anonymous=app.create_app().test_client()
+        api=anonymous.get('/api/stories/'+slug)
+        self.assertEqual(api.status_code,200)
+        preview=api.get_json()['choicePreview']
+        self.assertEqual(set(preview),{'A','B'})
+        self.assertIn('clipboard',preview['A']['text'])
+        self.assertIn('timestamp',preview['B']['text'])
+        self.assertNotIn('PRIVATE-SCRIPT',json.dumps(preview))
+        self.assertIsNone(api.headers.get('Set-Cookie'))
+        page=anonymous.get('/stories/'+slug)
+        self.assertIn('No account or photos.',page.text)
+        self.assertNotIn('P02-A',page.text)
+        self.assertNotIn('choicePreview',anonymous.get('/api/stories/grocery-audit').get_json())
+        with anonymous.get('/api/stories/'+slug+'/pages/P02-A/image') as private_art:
+            self.assertEqual(private_art.status_code,404)
+        options[0]['text']='Changed opening choice'
+        storage.atomic_json(path,story)
+        self.assertNotIn('choicePreview',anonymous.get('/api/stories/'+slug).get_json())
+
     @patch.dict(os.environ, {'PANELPLAY_MODE':'hosted','PANELPLAY_PUBLIC_URL':'http://localhost',
                             'PANELPLAY_ADDITIONAL_ORIGINS':'https://castmycomic.com',
                             'PANELPLAY_SESSION_SECRET':'s'*40,'PANELPLAY_ADMIN_PASSWORD':'test-password-admin',
